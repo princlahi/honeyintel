@@ -30,6 +30,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.pool import NullPool
 
 from honeyintel.logutil import get_logger
 
@@ -252,7 +253,9 @@ def make_engine(db_path: str | Path, readonly: bool = False) -> Engine:
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
         url = f"sqlite:///{path.as_posix()}"
-    engine = create_engine(url, future=True, connect_args={"timeout": 30})
+    # NullPool: every connection is closed when released. Opening a local SQLite file is
+    # cheap, and no handles linger (Windows file locks, ResourceWarnings on 3.13+).
+    engine = create_engine(url, future=True, poolclass=NullPool, connect_args={"timeout": 30})
     event.listen(engine, "connect", _set_pragmas(readonly))
     return engine
 

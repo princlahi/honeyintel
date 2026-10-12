@@ -89,7 +89,10 @@ the limiter itself cannot flood the log.
 One honeypot produces thousands to a few million events a month - well within SQLite's comfort
 zone, with zero operations. WAL lets the dashboard read while the engine writes; `busy_timeout`
 plus a jittered exponential-backoff retry wrapper handles the remaining lock contention. The
-dashboard opens the file read-only. A fleet of sensors would warrant PostgreSQL (see roadmap).
+dashboard opens the file read-only. Engines use `NullPool`: each connection is closed as soon as
+it is released, because opening a local SQLite file costs microseconds and no handle should
+outlive its query (Windows file locks, `ResourceWarning`s on Python 3.13+). A fleet of sensors
+would warrant PostgreSQL (see roadmap).
 
 ### Ingestion
 Streamed line by line in binary mode with a per-line size cap (huge files use constant memory),
@@ -177,6 +180,13 @@ All run as uid 10001 with read-only root filesystems, no capabilities, no-new-pr
 pids/memory/CPU limits and a small `noexec` tmpfs. Docker cannot publish ports from an
 `internal` network, hence host-level egress rules. The real `sshd` moves to a high port with
 key-only authentication; the dashboard is reached through an SSH tunnel.
+
+**Supply chain.** Direct dependencies are pinned in `pyproject.toml`; the images install the
+full transitive set from `requirements/*.lock`, generated with `uv pip compile --universal
+--generate-hashes` and installed with `pip --require-hashes`, so a build either reproduces the
+exact tested set or fails - a tampered or substituted package cannot slip in. The runtime stage
+installs offline from wheels built in the build stage, base images are pinned to a patch
+release, and Dependabot proposes updates (`make lock` regenerates the hashes).
 
 ## 7. Threat model of the honeypot itself
 

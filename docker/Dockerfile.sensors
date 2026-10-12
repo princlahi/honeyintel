@@ -5,20 +5,23 @@
 # runs as an unprivileged user and the compose file adds a read-only root
 # filesystem, no capabilities and no-new-privileges.
 
-FROM python:3.12.7-slim-bookworm AS build
+FROM python:3.12.15-slim-trixie AS build
 WORKDIR /src
+COPY requirements/sensors.lock ./requirements.lock
+# Third-party dependencies: exact versions + SHA-256 hashes (supply-chain check).
+RUN pip wheel --no-cache-dir --require-hashes --wheel-dir /wheels -r requirements.lock
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[sensors]"
+RUN pip wheel --no-cache-dir --no-deps --wheel-dir /wheels .
 
-FROM python:3.12.7-slim-bookworm
+FROM python:3.12.15-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HONEYINTEL_CONFIG=/etc/honeyintel/config.yaml
 RUN groupadd --system --gid 10001 honey \
  && useradd --system --uid 10001 --gid honey --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin honey
 COPY --from=build /wheels /wheels
-RUN pip install --no-cache-dir --no-index --find-links=/wheels "honeyintel[sensors]" \
+RUN pip install --no-cache-dir --no-index --find-links=/wheels "honeyintel[sensors]==1.0.0" \
  && rm -rf /wheels \
  # Mount points owned by the runtime user: named volumes inherit this ownership.
  && mkdir -p /data/logs /data/state /data/payloads \

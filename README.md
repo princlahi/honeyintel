@@ -38,7 +38,9 @@ Markdown threat reports**.
   quarantined, SQLite lock retries; also ingests **Cowrie** logs.
 * **Hardened deployment** - three containers (internet-facing sensors without any analysis
   dependencies; engine with `network_mode: none`; dashboard on `127.0.0.1` only), read-only root
-  filesystems, no capabilities, unprivileged user, egress blocked in `DOCKER-USER`.
+  filesystems, no capabilities, unprivileged user, egress blocked in `DOCKER-USER`; images
+  install third-party packages from **hash-locked** requirement files (reproducible builds,
+  tamper-evident dependencies).
 * **Privacy controls** - one switch anonymises IPs (`203.0.113.x` or keyed pseudonyms) and masks
   passwords in reports, exports and dashboard screenshots.
 
@@ -191,6 +193,10 @@ $ honeyintel evaluate --labels labels.json
 | ...
 ```
 
+A complete report generated from the same fixture with `--anonymize` is committed as
+[`docs/sample-report/sample-report.html`](docs/sample-report/sample-report.html)
+([Markdown version](docs/sample-report/sample-report.md)).
+
 > These perfect scores come from a **small, clean regression fixture** whose labels were written
 > alongside the rules. They prove the rules do what they claim; they say nothing about real-world
 > accuracy. Real traffic is noisier - see [Limitations](#limitations).
@@ -256,23 +262,26 @@ src/honeyintel/
   reporting/  report.py stats.py anonymize.py charts.py templates/
   dashboard/  app.py (Streamlit UI)  data.py (tested data layer)
   cli.py config.py schema.py evaluate.py
-tests/        171 tests: safety, live sensors over loopback, ingest edge cases, rules, ML, exports, CLI, dashboard
-docker/  docker-compose.yml  deploy/ (guide, hardening, egress block, maintenance, systemd, logrotate)
+tests/        174 tests: safety, live sensors over loopback, ingest edge cases, rules, ML, exports, CLI, dashboard
+docker/  docker-compose.yml  requirements/ (hash-locked image dependencies)  docs/ (sample report)
+deploy/  (guide, hardening, egress block, maintenance, systemd, logrotate)
 ```
 
 ## Testing
 
 ```bash
 make test        # pytest with an 80% coverage gate (currently ~87%)
-make lint        # ruff check + ruff format --check + shellcheck
+make lint        # ruff check + ruff format --check + shellcheck + hadolint
+make lock        # regenerate the hash-locked image requirements after changing pins
 ```
 
 The suite drives the real sensors with real SSH/Telnet/HTTP clients on loopback, proves the fake
 shell cannot reach the OS (static AST scan + runtime tripwires + canary files), exercises
 ingestion edge cases (malformed / partial / oversized lines, gzip, rotation, concurrent database
 locks), every rule family, ML, STIX structure, reports, anonymisation, the CLI and the dashboard
-(headless Streamlit `AppTest`). CI runs it on Python 3.12 and 3.13, plus ruff, ShellCheck and a
-Docker build with a hardened smoke run.
+(headless Streamlit `AppTest`). CI runs it on Python 3.12 and 3.13, plus ruff, ShellCheck,
+hadolint and a Docker build with a hardened smoke run; Dependabot proposes weekly updates and
+`.pre-commit-config.yaml` runs the same checks before each commit.
 
 ## Findings from a real deployment
 

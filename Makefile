@@ -4,7 +4,7 @@ VENV   ?= .venv
 BIN    := $(VENV)/bin
 HI     := $(BIN)/honeyintel
 
-.PHONY: help install test lint format demo sensors ingest detect report iocs dashboard docker-build up down logs clean
+.PHONY: help install test lint format lock demo sensors ingest detect report iocs dashboard docker-build up down logs clean
 
 help:  ## show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -19,10 +19,15 @@ install: $(BIN)/activate  ## create .venv and install honeyintel with all extras
 test:  ## run the test suite with the 80% coverage gate
 	$(BIN)/pytest --cov --cov-report=term-missing --cov-fail-under=80
 
-lint:  ## ruff lint + format check + shellcheck
+lint:  ## ruff lint + format check + shellcheck + hadolint
 	$(BIN)/ruff check src tests
 	$(BIN)/ruff format --check src tests
 	$(BIN)/shellcheck deploy/scripts/*.sh scripts/demo.sh
+	$(BIN)/hadolint docker/Dockerfile.sensors docker/Dockerfile.analysis
+
+lock:  ## regenerate the hash-locked requirements used by the Docker images (after changing pins)
+	$(BIN)/uv pip compile pyproject.toml --extra sensors --universal --python-version 3.12 --generate-hashes --no-header -o requirements/sensors.lock
+	$(BIN)/uv pip compile pyproject.toml --extra dashboard --universal --python-version 3.12 --generate-hashes --no-header -o requirements/analysis.lock
 
 format:  ## auto-format
 	$(BIN)/ruff format src tests

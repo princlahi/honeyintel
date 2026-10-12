@@ -1,0 +1,30 @@
+# pre-commit hooks using the exact tool versions pinned in pyproject.toml [dev]:
+#   pip install -e ".[dev]" && pip install pre-commit && pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --fix
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format
+        language: system
+        types: [python]
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+      - id: hadolint
+        name: hadolint
+        entry: hadolint
+        language: system
+        files: ^docker/Dockerfile\.
+      - id: no-runtime-data
+        name: block collected honeypot data
+        entry: collected data must never be committed (IPs are personal data)
+        language: fail
+        files: (^data/|\.db$|\.db-wal$|\.mmdb$|events.*\.jsonl(\.gz)?$)
