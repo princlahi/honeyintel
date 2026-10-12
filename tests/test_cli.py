@@ -118,8 +118,9 @@ def test_dashboard_command_is_localhost(monkeypatch: pytest.MonkeyPatch, workdir
     cfg, _ = workdir
     seen: dict[str, object] = {}
 
-    def fake_run(cmd: list[str], env: dict[str, str], check: bool) -> subprocess.CompletedProcess[bytes]:
+    def fake_run(cmd: list[str], env: dict[str, str], cwd: Path, check: bool) -> subprocess.CompletedProcess[bytes]:
         seen["cmd"], seen["env"] = cmd, env
+        seen["theme"] = (cwd / ".streamlit" / "config.toml").read_text(encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr("honeyintel.cli.subprocess.run", fake_run)
@@ -128,6 +129,7 @@ def test_dashboard_command_is_localhost(monkeypatch: pytest.MonkeyPatch, workdir
     cmd = seen["cmd"]
     assert cmd[cmd.index("--server.address") + 1] == "127.0.0.1"  # type: ignore[union-attr]
     assert seen["env"]["HONEYINTEL_CONFIG"] == str(cfg.resolve())  # type: ignore[index]
+    assert 'base = "light"' in seen["theme"] and 'toolbarMode = "minimal"' in seen["theme"]  # type: ignore[operator]
     base = AppConfig()
     assert "--browser.gatherUsageStats" in _dashboard_command(base, None)
     assert _dashboard_env(base, None)["STREAMLIT_BROWSER_GATHER_USAGE_STATS"] == "false"

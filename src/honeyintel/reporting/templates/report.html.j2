@@ -116,7 +116,7 @@ a{color:var(--accent)}
 <div class="finding">
   <h4><span class="sev sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.title }}</h4>
   <div class="muted">{{ f.technique_id }} {{ f.technique_name }} &middot; {{ f.tactic }} &middot; confidence {{ "%.0f"|format(f.confidence * 100) }}% &middot; {{ f.detector }} &middot; first seen {{ f.first_seen }} &middot; <code>{{ f.ips }}</code></div>
-  <p style="margin:6px 0 0">{{ f.explanation }}</p>
+  <p style="margin:6px 0 0">{{ f.explanation | codespans }}</p>
 </div>
 {% else %}<p class="muted">No findings in range.</p>{% endfor %}
 {% if n_findings > findings|length %}<p class="muted">Showing {{ findings|length }} of {{ n_findings }} findings; see the dashboard for the full list.</p>{% endif %}

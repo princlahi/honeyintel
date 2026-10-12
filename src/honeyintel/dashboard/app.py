@@ -1,8 +1,12 @@
 """Streamlit analyst dashboard.
 
-Launch with ``honeyintel dashboard`` (binds to 127.0.0.1). The database is
-opened read-only. Use the sidebar toggle to anonymise IPs before taking
-screenshots for public sharing.
+Launch with ``honeyintel dashboard`` (binds to 127.0.0.1; the theme comes from
+``dashboard.theme``). The database is opened read-only. The sidebar switch masks
+IPs and passwords for screenshots meant for sharing.
+
+Layout, colours and HTML fragments live in ``theme.py``, figures in
+``charts.py`` and data shaping in ``data.py`` - all three are unit tested; this
+module only arranges them.
 """
 
 from __future__ import annotations
@@ -10,20 +14,27 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timedelta
+from typing import Any
 
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from honeyintel import __version__
 from honeyintel.config import load_config
+from honeyintel.dashboard import charts, theme
 from honeyintel.dashboard import data as dd
 from honeyintel.engine.db import make_engine
-from honeyintel.engine.indicators import Indicator, prepare_for_export, to_csv, to_stix_bundle
+from honeyintel.engine.indicators import Indicator, mask_password, prepare_for_export, to_csv, to_stix_bundle
 from honeyintel.reporting import stats
 from honeyintel.reporting.anonymize import anonymize_text, make_anonymizer
 
-st.set_page_config(page_title="honeyintel", page_icon="🍯", layout="wide")
+st.set_page_config(
+    page_title="honeyintel - threat intelligence",
+    page_icon=":material/shield:",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
 
 
 @st.cache_resource
@@ -34,6 +45,25 @@ def _engine(config_path: str | None, data_dir: str | None):  # type: ignore[no-u
 
 
 cfg, engine = _engine(os.environ.get("HONEYINTEL_CONFIG"), os.environ.get("HONEYINTEL_DATA_DIR"))
+P = theme.palette(cfg.dashboard.theme)
+st.markdown(theme.css(P), unsafe_allow_html=True)
+
+
+def html(fragment: str) -> None:
+    """Render a trusted HTML fragment built by theme.py (which escapes all data)."""
+    st.markdown(fragment, unsafe_allow_html=True)
+
+
+def show(fig: go.Figure, tools: bool = False) -> None:
+    """Plot with our own template (theme=None) and a quiet toolbar."""
+    st.plotly_chart(
+        fig,
+        width="stretch",
+        theme=None,
+        config={"displayModeBar": "hover" if tools else False, "displaylogo": False},
+    )
+
+
 if not cfg.db_path.exists():
     st.error(f"No database at {cfg.db_path}. Run `honeyintel ingest` and `honeyintel detect` first.")
     st.stop()
@@ -45,7 +75,7 @@ def bounds() -> tuple[datetime | None, datetime | None]:
 
 
 @st.cache_data(ttl=60)
-def load(start: datetime, end: datetime) -> dict[str, object]:
+def load(start: datetime, end: datetime) -> dict[str, Any]:
     g = stats.geo(engine, start, end)
     return {
         "summary": stats.summary(engine, start, end),
@@ -54,8 +84,8 @@ def load(start: datetime, end: datetime) -> dict[str, object]:
         "countries": stats.country_counts(g),
         "asns": stats.asn_counts(g),
         "findings": stats.findings(engine, start, end),
-        "users": stats.top_values(engine, "username", "auth.attempt", start, end, 15),
-        "passwords": stats.top_values(engine, "password", "auth.attempt", start, end, 15),
+        "users": stats.top_values(engine, "username", "auth.attempt", start, end, 12),
+        "passwords": stats.top_values(engine, "password", "auth.attempt", start, end, 12),
         "pairs": stats.top_credentials(engine, start, end, 25),
         "ports": stats.top_ports(engine, start, end),
         "paths": stats.top_values(engine, "http_path", "http.request", start, end, 20),
@@ -70,230 +100,318 @@ if lo is None or hi is None:
     st.stop()
 
 # ----------------------------------------------------------------------------- sidebar
-st.sidebar.title("🍯 honeyintel")
-rng = st.sidebar.date_input("Period (UTC)", value=(lo.date(), hi.date()), min_value=lo.date(), max_value=hi.date())
+with st.sidebar:
+    html(theme.brand_html(P, __version__))
+    html('<div class="hi-side-label">Filters</div>')
+    rng = st.date_input(
+        "Observation window (UTC)", value=(lo.date(), hi.date()), min_value=lo.date(), max_value=hi.date()
+    )
+    anon_on = st.toggle(
+        "Anonymise for screenshots",
+        value=cfg.reporting.anonymize,
+        help="Masks IP addresses and passwords everywhere on the page.",
+    )
+    if st.button("Refresh data", icon=":material/refresh:", width="stretch"):
+        st.cache_data.clear()
+    html(
+        f'<div class="hi-side-note">Database (read-only)<br><span class="hi-mono">{theme.esc(cfg.db_path)}</span>'
+        f"<br><br>Bound to {theme.esc(cfg.dashboard.bind)}. Reach it through an SSH tunnel; never expose it publicly.</div>"
+    )
+
 start_d, end_d = rng if isinstance(rng, tuple) and len(rng) == 2 else (lo.date(), hi.date())
 start = datetime.combine(start_d, datetime.min.time())
 end = datetime.combine(end_d, datetime.max.time())
-anon_on = st.sidebar.toggle("Anonymise IPs (for screenshots)", value=cfg.reporting.anonymize)
 anon = make_anonymizer(cfg.reporting.anonymize_mode, cfg.reporting.anonymize_salt) if anon_on else (lambda ip: ip)
-if st.sidebar.button("Refresh data"):
-    st.cache_data.clear()
-st.sidebar.caption(f"Database: {cfg.db_path}")
-st.sidebar.caption("Bound to localhost - reach it through an SSH tunnel.")
+
+
+def text(value: object) -> str:
+    """Free text with IPs anonymised when the switch is on."""
+    return anonymize_text(str(value), anon) if anon_on else str(value)
+
+
+def secret(value: object) -> str:
+    """Passwords are masked when the switch is on."""
+    return mask_password(str(value)) if anon_on else str(value)
+
 
 d = load(start, end)
 s = d["summary"]
-findings: pd.DataFrame = d["findings"]  # type: ignore[assignment]
+findings: pd.DataFrame = d["findings"]
+geo: pd.DataFrame = d["geo"]
+sev_style = theme.severity_style(P)
 
-st.title("Honeypot Threat Intelligence")
-cols = st.columns(6)
-for col, (label, value) in zip(
-    cols,
-    [
-        ("Events", s["events"]),
-        ("Source IPs", s["ips"]),
-        ("Countries", s["countries"]),
-        ("Login attempts", s["auth"]),
-        ("Shell commands", s["commands"]),
-        ("Findings", len(findings)),
-    ],
-    strict=True,
-):
-    col.metric(label, f"{value:,}")
+sensors = ", ".join(name.upper() for name in s["sensors"]) or "none"
+html(theme.header_html(dd.window_label(s["first"], s["last"]), sensors, anon_on))
+html(theme.kpi_cards(dd.kpis(s, findings, geo)))
 
 tabs = st.tabs(
-    ["Overview", "Credentials & targets", "ATT&CK", "Campaigns", "Findings", "Attacker drill-down", "Indicators"]
+    [
+        "Overview",
+        "Credentials & targets",
+        "ATT&CK",
+        "Campaigns",
+        f"Findings ({len(findings)})",
+        "Attacker",
+        "Indicators",
+    ]
 )
 
 # ----------------------------------------------------------------------------- overview
 with tabs[0]:
-    left, right = st.columns([3, 2])
-    geo: pd.DataFrame = d["geo"]  # type: ignore[assignment]
+    left, right = st.columns([5, 3], gap="large")
     with left:
-        st.subheader("Attack sources")
-        pts = geo.dropna(subset=["latitude", "longitude"])
-        if pts.empty:
-            st.info("No coordinates available. Add MaxMind GeoLite2 databases to enable the map.")
+        located = int(geo[["latitude", "longitude"]].notna().all(axis=1).sum()) if not geo.empty else 0
+        html(theme.section("Attack sources", f"{located} of {len(geo)} IPs located · bubble area = events"))
+        if located == 0:
+            st.info("No coordinates yet. Add the free MaxMind GeoLite2 databases to enable the map.")
         else:
-            pts = pts.assign(label=pts["ip"].map(anon))
-            fig = px.scatter_geo(
-                pts,
-                lat="latitude",
-                lon="longitude",
-                size="events",
-                hover_name="label",
-                hover_data={"country": True, "as_org": True, "events": True, "latitude": False, "longitude": False},
-                projection="natural earth",
-                size_max=30,
-            )
-            fig.update_layout(margin={"l": 0, "r": 0, "t": 0, "b": 0}, height=420)
-            st.plotly_chart(fig, width="stretch")
+            show(charts.geo_map(geo, P, anon), tools=True)
     with right:
-        st.subheader("Findings by severity")
-        sev = dd.severity_counts(findings)
-        st.plotly_chart(px.bar(x=list(sev), y=list(sev.values()), labels={"x": "", "y": "findings"}), width="stretch")
-    st.subheader("Attacks over time")
-    tl: pd.DataFrame = d["timeline"]  # type: ignore[assignment]
-    if not tl.empty:
-        st.plotly_chart(px.area(tl, x="bucket", y="count", color="sensor"), width="stretch")
-    c1, c2 = st.columns(2)
-    c1.subheader("Top countries")
-    c1.dataframe(dd.country_table(d["countries"]), hide_index=True, width="stretch")  # type: ignore[arg-type]
-    c2.subheader("Top networks (ASN)")
-    c2.dataframe(dd.asn_table(d["asns"]), hide_index=True, width="stretch")  # type: ignore[arg-type]
+        html(theme.section("Findings by severity", f"{len(findings)} total"))
+        show(charts.severity_bars(dd.severity_counts(findings), P))
+    left, right = st.columns([5, 3], gap="large")
+    with left:
+        tl: pd.DataFrame = d["timeline"]
+        html(
+            theme.section(
+                "Activity over time",
+                "events per hour by sensor" if (end - start) <= timedelta(days=4) else "events per day by sensor",
+            )
+        )
+        if tl.empty:
+            st.caption("No events in this window.")
+        else:
+            show(charts.activity(tl, P))
+    with right:
+        coverage = stats.technique_coverage(findings)
+        html(theme.section("Most widespread techniques", "distinct attacker IPs"))
+        if coverage.empty:
+            st.caption("No findings in this window.")
+        else:
+            top = coverage.sort_values(["ips", "findings"], ascending=False).head(6)
+            st.dataframe(
+                pd.DataFrame({"Technique": top["technique_id"] + " " + top["technique_name"], "IPs": top["ips"]}),
+                hide_index=True,
+                width="stretch",
+            )
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        html(theme.section("Top countries"))
+        st.dataframe(dd.country_table(d["countries"]), hide_index=True, width="stretch")
+    with c2:
+        html(theme.section("Top networks (ASN)", "hosting / cloud ranges flagged"))
+        st.dataframe(dd.asn_table(d["asns"]), hide_index=True, width="stretch")
 
 # ----------------------------------------------------------------------------- credentials & targets
 with tabs[1]:
-    c1, c2 = st.columns(2)
-    for col, key, title in ((c1, "users", "Top usernames"), (c2, "passwords", "Top passwords")):
-        df: pd.DataFrame = d[key]  # type: ignore[assignment]
-        col.subheader(title)
-        if not df.empty:
-            col.plotly_chart(
-                px.bar(df, x="count", y="value", orientation="h").update_yaxes(autorange="reversed"), width="stretch"
+    users: pd.DataFrame = d["users"]
+    passwords: pd.DataFrame = d["passwords"]
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        html(theme.section("Most tried usernames", f"top {len(users)}"))
+        if not users.empty:
+            show(charts.top_bars(users["value"].astype(str).tolist(), users["count"].astype(float).tolist(), P))
+    with c2:
+        html(theme.section("Most tried passwords", "masked" if anon_on else f"top {len(passwords)}"))
+        if not passwords.empty:
+            show(
+                charts.top_bars(
+                    [secret(v) for v in passwords["value"]],
+                    passwords["count"].astype(float).tolist(),
+                    P,
+                    color=P.accent,
+                )
             )
-    st.subheader("Top username:password pairs")
-    st.dataframe(d["pairs"], hide_index=True, width="stretch")
-    c1, c2 = st.columns(2)
-    c1.subheader("Targeted ports")
-    c1.dataframe(d["ports"], hide_index=True, width="stretch")
-    c2.subheader("Top HTTP paths")
-    c2.dataframe(d["paths"], hide_index=True, width="stretch")
-    st.subheader("Top shell commands")
-    cmds: pd.DataFrame = d["commands"]  # type: ignore[assignment]
+    pairs: pd.DataFrame = d["pairs"]
+    html(theme.section("Username / password pairs", "most attempted"))
     st.dataframe(
-        cmds.assign(value=cmds["value"].map(lambda c: anonymize_text(str(c), anon))) if anon_on else cmds,
+        pd.DataFrame(
+            {
+                "Username": pairs["username"],
+                "Password": pairs["password"].map(secret),
+                "Attempts": pairs["count"],
+                "Source IPs": pairs["ips"],
+            }
+        ),
         hide_index=True,
         width="stretch",
     )
-    st.subheader("Top HTTP user agents")
-    st.dataframe(d["agents"], hide_index=True, width="stretch")
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        html(theme.section("Targeted ports"))
+        ports: pd.DataFrame = d["ports"]
+        st.dataframe(
+            ports.rename(
+                columns={"port": "Port", "sensor": "Service", "connections": "Connections", "ips": "Source IPs"}
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+    with c2:
+        html(theme.section("HTTP paths"))
+        paths: pd.DataFrame = d["paths"]
+        st.dataframe(
+            pd.DataFrame({"Path": paths["value"].map(text), "Requests": paths["count"], "Source IPs": paths["ips"]}),
+            hide_index=True,
+            width="stretch",
+        )
+    commands: pd.DataFrame = d["commands"]
+    html(theme.section("Shell commands", "typed into the fake shell - never executed"))
+    st.dataframe(
+        pd.DataFrame(
+            {"Command": commands["value"].map(text), "Times": commands["count"], "Source IPs": commands["ips"]}
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+    agents: pd.DataFrame = d["agents"]
+    html(theme.section("HTTP user agents"))
+    st.dataframe(
+        pd.DataFrame({"User agent": agents["value"], "Requests": agents["count"], "Source IPs": agents["ips"]}),
+        hide_index=True,
+        width="stretch",
+    )
 
 # ----------------------------------------------------------------------------- ATT&CK
 with tabs[2]:
-    st.subheader("ATT&CK technique heatmap (distinct IPs)")
-    matrix = dd.heatmap_matrix(findings)
-    if matrix.empty:
-        st.info("No findings in this period.")
+    coverage = stats.technique_coverage(findings)
+    if coverage.empty:
+        st.info("No findings in this window.")
     else:
-        fig = px.imshow(matrix, text_auto=True, aspect="auto", color_continuous_scale="Reds")
-        fig.update_layout(height=max(320, 40 * len(matrix)), margin={"l": 0, "r": 0, "t": 10, "b": 0})
-        st.plotly_chart(fig, width="stretch")
-        st.dataframe(stats.technique_coverage(findings), hide_index=True, width="stretch")
+        html(
+            theme.section(
+                "MITRE ATT&CK coverage",
+                f"{len(coverage)} techniques across {coverage['tactic'].nunique()} tactics · colour = distinct attacker IPs",
+            )
+        )
+        html(theme.attack_matrix_html(coverage, P))
+        html(theme.section("Technique detail"))
+        st.dataframe(
+            dd.coverage_table(coverage).style.map(sev_style, subset=["Max severity"]),
+            hide_index=True,
+            width="stretch",
+        )
 
 # ----------------------------------------------------------------------------- campaigns
 with tabs[3]:
     camp = stats.campaigns(engine)
     clusters, ip_scores = camp["clusters"], camp["ips"]
     if ip_scores.empty:
-        st.info("Run `honeyintel detect` with enough data to build campaign clusters.")
+        st.info("Not enough attackers yet to build behavioural campaigns (run `honeyintel detect` with more data).")
     else:
-        pts = dd.cluster_points(ip_scores, clusters).assign(label=lambda x: x["ip"].map(anon))
-        fig = px.scatter(
-            pts,
-            x="x",
-            y="y",
-            color="campaign",
-            hover_name="label",
-            hover_data={"anomaly_score": ":.2f", "status": True, "x": False, "y": False},
-            labels={"campaign": "Campaign", "status": "Status", "anomaly_score": "Anomaly score"},
-        )
-        fig.update_traces(marker={"size": 10})
-        flagged = pts[pts["status"] == "anomaly"]
-        if not flagged.empty:
-            # one legend entry for anomalies, drawn as a ring around the campaign-coloured point
-            fig.add_trace(
-                go.Scatter(
-                    x=flagged["x"],
-                    y=flagged["y"],
-                    mode="markers",
-                    name="Anomaly (Isolation Forest)",
-                    marker={"symbol": "circle-open", "size": 22, "line": {"width": 2.5}, "color": "#ef4444"},
-                    hovertext=flagged["label"],
-                    hoverinfo="text",
+        left, right = st.columns([3, 2], gap="large")
+        with left:
+            html(theme.section("Behavioural map", "similar behaviour plots close together · ringed = anomaly"))
+            show(charts.campaign_scatter(dd.cluster_points(ip_scores, clusters), P, anon), tools=True)
+        with right:
+            html(theme.section("Campaigns", f"{len(clusters)} found"))
+            for _, c in clusters.iterrows():
+                with st.expander(f"#{c['cluster_id']}  {c['label']}  ·  {c['n_members']} IPs"):
+                    st.write(text(c["description"]))
+                    st.code("\n".join(anon(ip) for ip in c["members"][:200]), language=None)
+        html(theme.section("Most anomalous attackers", "Isolation Forest, 0-1 score"))
+        st.dataframe(
+            dd.anomaly_table(ip_scores, clusters, anon),
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Anomaly score": st.column_config.ProgressColumn(
+                    "Anomaly score", min_value=0, max_value=1, format="%.2f"
                 )
-            )
-        fig.update_layout(height=520, xaxis_title="PCA 1", yaxis_title="PCA 2", legend_title_text="Campaign")
-        st.plotly_chart(fig, width="stretch")
-        for _, c in clusters.iterrows():
-            with st.expander(f"Campaign #{c['cluster_id']}: {c['label']} ({c['n_members']} IPs)"):
-                st.write(c["description"])
-                st.json(c["profile"], expanded=False)
-                st.code("\n".join(anon(ip) for ip in c["members"][:200]))
-        st.subheader("Most anomalous attackers (Isolation Forest)")
-        st.dataframe(dd.anomaly_table(ip_scores, clusters, anon), hide_index=True, width="stretch")
+            },
+        )
 
 # ----------------------------------------------------------------------------- findings
 with tabs[4]:
     if findings.empty:
-        st.info("No findings in this period.")
+        st.info("No findings in this window.")
     else:
-        f1, f2, f3 = st.columns(3)
-        sevs = f1.multiselect("Severity", dd.SEVERITY_ORDER, default=[])
-        cats = f2.multiselect("Category", sorted(findings["category"].unique()), default=[])
-        techs = f3.multiselect("Technique", sorted(findings["technique_id"].unique()), default=[])
-        f4, f5 = st.columns(2)
-        ip_q = f4.text_input("IP contains")
-        min_conf = f5.slider("Minimum confidence", 0.0, 1.0, 0.0, 0.05)
+        with st.container(border=True):
+            f1, f2, f3, f4, f5 = st.columns([1.2, 1.4, 1.2, 1.1, 1.1])
+            sevs = f1.multiselect("Severity", dd.SEVERITY_ORDER, placeholder="All")
+            cats = f2.multiselect("Category", sorted(findings["category"].unique()), placeholder="All")
+            techs = f3.multiselect("Technique", sorted(findings["technique_id"].unique()), placeholder="All")
+            ip_q = f4.text_input("IP contains", placeholder="e.g. 203.0.113")
+            min_conf = f5.slider("Min. confidence", 0.0, 1.0, 0.0, 0.05)
         view = dd.filter_findings(findings, sevs, cats, techs, ip_q, min_conf)
-        st.caption(f"{len(view)} of {len(findings)} findings")
-        table = view.assign(
-            ips=view["ips"].map(lambda ips: ", ".join(anon(i) for i in ips[:3]) + (" …" if len(ips) > 3 else "")),
-            explanation=view["explanation"].map(lambda t: anonymize_text(t, anon) if anon_on else t),
-        )[
-            [
-                "severity",
-                "confidence",
-                "title",
-                "technique_id",
-                "tactic",
-                "ips",
-                "first_seen",
-                "last_seen",
-                "detector",
-                "explanation",
-            ]
-        ]
-        st.dataframe(table, hide_index=True, width="stretch", height=460)
+        html(theme.section("Findings", f"{len(view)} of {len(findings)} shown · highest severity first"))
+        table = dd.findings_table(view, anon if anon_on else None)
+        st.dataframe(
+            table.style.map(sev_style, subset=["Severity"]),
+            hide_index=True,
+            width="stretch",
+            height=min(560, 38 + 35 * max(1, len(table))),
+            column_config={
+                "Confidence": st.column_config.ProgressColumn("Confidence", min_value=0, max_value=1, format="percent"),
+                "First seen": st.column_config.DatetimeColumn("First seen", format="D MMM YYYY, HH:mm"),
+                "Last seen": st.column_config.DatetimeColumn("Last seen", format="D MMM YYYY, HH:mm"),
+            },
+        )
+        html(theme.section("Explanations", "top 30 shown"))
         for _, row in view.head(30).iterrows():
-            with st.expander(f"[{row['severity'].upper()}] {row['title']} - {anon(row['primary_ip'])}"):
-                st.write(anonymize_text(row["explanation"], anon) if anon_on else row["explanation"])
-                st.write(
-                    f"**ATT&CK:** {row['technique_id']} {row['technique_name']} ({row['tactic']}) · "
-                    f"**confidence** {row['confidence']:.0%} · **evidence events** {row['evidence_count']}"
+            with st.expander(f"{row['severity'].upper()}  ·  {row['title']}  ·  {anon(row['primary_ip'])}"):
+                meta = (
+                    f"{row['technique_id']} {row['technique_name']} · {row['tactic']} · "
+                    f"confidence {row['confidence']:.0%} · {row['evidence_count']} evidence events · {row['detector']}"
                 )
-                st.json(row["details"], expanded=False)
+                html(theme.finding_card(row["severity"], row["title"], meta, text(row["explanation"])))
+                st.json(json.loads(text(json.dumps(row["details"], default=str))), expanded=False)
 
-# ----------------------------------------------------------------------------- drill-down
+# ----------------------------------------------------------------------------- attacker drill-down
 with tabs[5]:
-    ips_sorted = d["geo"]["ip"].tolist()  # type: ignore[index]
-    if not ips_sorted:
-        st.info("No attackers in this period.")
+    ranked = geo["ip"].tolist()
+    if not ranked:
+        st.info("No attackers in this window.")
     else:
-        labels = {anon(ip): ip for ip in ips_sorted}
-        choice = st.selectbox("Attacker IP (sorted by activity)", list(labels))
+        labels = {anon(ip): ip for ip in ranked}
+        choice = st.selectbox("Attacker (most active first)", list(labels))
         ip = labels[choice]
         prof = stats.ip_profile(engine, ip)
         info, score = prof["info"], prof["score"]
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Country", info.get("country") or "-")
-        c2.metric("Network", (info.get("as_org") or "-")[:28])
-        c3.metric("Anomaly score", f"{score.get('anomaly_score', 0):.2f}" if score else "-")
-        c4.metric("Hosting", "yes" if info.get("is_hosting") else "no")
-        if info.get("rdns"):
-            st.caption(f"Reverse DNS: {info['rdns']}")
-        ip_findings = findings[findings["ips"].map(lambda ips: ip in ips)] if not findings.empty else findings
-        st.subheader(f"Findings ({len(ip_findings)})")
-        for _, row in ip_findings.iterrows():
-            st.markdown(
-                f"- **[{row['severity']}] {row['title']}** ({row['technique_id']}) - "
-                + (anonymize_text(row["explanation"], anon) if anon_on else row["explanation"])
-            )
-        st.subheader("Session replay")
+        camp = stats.campaigns(engine)
+        campaign = "-"
+        if score:
+            campaign = dd.campaign_name(int(score["cluster_id"]), dd._campaign_labels(camp["clusters"]))
         events = stats.ip_events(engine, ip)
-        st.caption(f"{len(events)} events in order; grouped by attacker session")
-        st.dataframe(dd.replay(events, anon if anon_on else None), hide_index=True, width="stretch", height=520)
+        location = (
+            " · ".join(str(x) for x in (info.get("country"), info.get("city"), info.get("rdns")) if x)
+            or "No location data"
+        )
+        facts = [
+            ("Network", f"AS{int(info['asn'])} {info.get('as_org') or ''}" if info.get("asn") else "-"),
+            ("Hosting / cloud", "yes" if info.get("is_hosting") else "no"),
+            ("Anomaly score", f"{score['anomaly_score']:.2f}" if score else "-"),
+            ("Campaign", campaign),
+            ("Events", f"{len(events):,}"),
+            ("Active", dd.window_label(events["ts"].min(), events["ts"].max()) if not events.empty else "-"),
+        ]
+        html(theme.ip_card(anon(ip), location, facts))
+        ip_findings = findings[findings["ips"].map(lambda ips: ip in ips)] if not findings.empty else findings
+        html(theme.section("Findings", f"{len(ip_findings)}"))
+        if ip_findings.empty:
+            st.caption("No findings for this IP in the window.")
+        for _, row in ip_findings.iterrows():
+            meta = (
+                f"{row['technique_id']} {row['technique_name']} · {row['tactic']} · confidence {row['confidence']:.0%}"
+            )
+            html(theme.finding_card(row["severity"], row["title"], meta, text(row["explanation"])))
+        html(theme.section("Session replay", f"{len(events)} events in order"))
+        replay = dd.replay(events, anon if anon_on else None, mask_secret=mask_password if anon_on else None)
+        st.dataframe(
+            replay.rename(
+                columns={
+                    "time": "Time (UTC)",
+                    "session": "Session",
+                    "connection": "Connection",
+                    "sensor": "Sensor",
+                    "event": "Event",
+                    "detail": "Detail",
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+            height=min(620, 38 + 35 * max(1, len(replay))),
+        )
 
 # ----------------------------------------------------------------------------- indicators
 with tabs[6]:
@@ -301,19 +419,50 @@ with tabs[6]:
     if ind.empty:
         st.info("No indicators yet - run `honeyintel detect`.")
     else:
-        kind = st.selectbox("Type", ["all", *sorted(ind["kind"].unique())])
-        view = ind if kind == "all" else ind[ind["kind"] == kind]
-        shown = view.assign(value=view["value"].map(lambda v: anonymize_text(str(v), anon) if anon_on else v))
-        st.dataframe(
-            shown[["kind", "value", "count", "n_sources", "first_seen", "last_seen"]], hide_index=True, width="stretch"
-        )
         items = [Indicator.from_row(r) for r in ind.to_dict(orient="records")]
+        shown = prepare_for_export(items, include_credentials=True, anon_ip=anon if anon_on else None)
+        counts = pd.Series([i.kind for i in shown]).value_counts()
+        kinds = ["all", *sorted(counts.index)]
+        kind = (
+            st.segmented_control(
+                "Type",
+                kinds,
+                default="all",
+                format_func=lambda k: f"{k} · {len(shown) if k == 'all' else int(counts[k]):,}",
+            )
+            or "all"
+        )
+        view = [i for i in shown if kind == "all" or i.kind == kind]
+        st.dataframe(
+            pd.DataFrame(
+                {
+                    "Type": [i.kind for i in view],
+                    "Value": [text(i.value) for i in view],
+                    "Seen": [i.count for i in view],
+                    "Sources": [i.n_sources for i in view],
+                    "First seen": [i.first_seen for i in view],
+                    "Last seen": [i.last_seen for i in view],
+                }
+            ).sort_values("Seen", ascending=False),
+            hide_index=True,
+            width="stretch",
+            height=480,
+            column_config={
+                "First seen": st.column_config.DatetimeColumn("First seen", format="D MMM YYYY, HH:mm"),
+                "Last seen": st.column_config.DatetimeColumn("Last seen", format="D MMM YYYY, HH:mm"),
+            },
+        )
         export = prepare_for_export(items, include_credentials=False, anon_ip=anon if anon_on else None)
-        c1, c2 = st.columns(2)
-        c1.download_button("Download CSV (no credentials)", to_csv(export), "indicators.csv", "text/csv")
+        html(theme.section("Export", "credentials are excluded from downloads"))
+        c1, c2, _ = st.columns([1, 1, 2])
+        c1.download_button(
+            "Download CSV", to_csv(export), "indicators.csv", "text/csv", icon=":material/download:", width="stretch"
+        )
         c2.download_button(
-            "Download STIX 2.1 bundle",
+            "Download STIX 2.1",
             json.dumps(to_stix_bundle(export, cfg.reporting.organization), indent=2),
             "indicators.stix.json",
             "application/json",
+            icon=":material/download:",
+            width="stretch",
         )

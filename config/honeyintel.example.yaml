@@ -135,3 +135,4 @@ reporting:
 dashboard:
   bind: 127.0.0.1                   # keep on localhost; use an SSH tunnel
   port: 8501
+  theme: light                      # light | dark

@@ -222,6 +222,7 @@ class DashboardConfig:
 
     bind: str = "127.0.0.1"
     port: int = 8501
+    theme: str = "light"
 
 
 @dataclass
@@ -335,6 +336,7 @@ def _validate(cfg: AppConfig) -> None:
         (cfg.engine.ml.clustering in {"hdbscan", "dbscan"}, "engine.ml.clustering"),
         (cfg.reporting.anonymize_mode in {"mask", "hash"}, "reporting.anonymize_mode"),
         (cfg.log_format in {"text", "json"}, "log_format"),
+        (cfg.dashboard.theme in {"light", "dark"}, "dashboard.theme"),
         (cfg.engine.ingest_batch_size > 0, "engine.ingest_batch_size"),
         (cfg.sensors.limits.max_connections > 0, "sensors.limits.max_connections"),
         (cfg.sensors.limits.max_connections_per_ip > 0, "sensors.limits.max_connections_per_ip"),

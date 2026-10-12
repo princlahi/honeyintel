@@ -6,12 +6,14 @@ charts) so it can be e-mailed, archived or opened offline.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import jinja2
+import markupsafe
 import pandas as pd
 from sqlalchemy.engine import Engine
 
@@ -113,8 +115,19 @@ def recommendations(techniques: set[str]) -> list[dict[str, Any]]:
     return out
 
 
+_CODE_SPAN = re.compile(r"`([^`]{1,300})`")
+
+
+def code_spans(value: object) -> markupsafe.Markup:
+    """Escape, then render `backtick` spans as <code> (safe: runs on escaped text)."""
+    escaped = str(markupsafe.escape(value))
+    # safe: `escaped` is already HTML-escaped and the substitution only adds a fixed <code> tag
+    rendered = _CODE_SPAN.sub(lambda m: f"<code>{m.group(1)}</code>", escaped)
+    return markupsafe.Markup(rendered)  # noqa: S704
+
+
 def _environment() -> jinja2.Environment:
-    return jinja2.Environment(
+    env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(str(TEMPLATE_DIR)),
         # HTML templates are autoescaped; the Markdown template must not be.
         autoescape=lambda name: bool(name and name.endswith(".html.j2")),  # noqa: S701
@@ -122,6 +135,8 @@ def _environment() -> jinja2.Environment:
         lstrip_blocks=True,
         undefined=jinja2.StrictUndefined,
     )
+    env.filters["codespans"] = code_spans
+    return env
 
 
 def _fmt_ts(value: Any) -> str:

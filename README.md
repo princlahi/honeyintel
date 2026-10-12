@@ -263,9 +263,9 @@ src/honeyintel/
   engine/     ingest.py normalize.py sessions.py enrich.py detect.py indicators.py attack.py findings.py
               rules/ (credentials, recon, web, shell, fingerprints)   ml/ (features, anomaly, clustering)
   reporting/  report.py stats.py anonymize.py charts.py templates/
-  dashboard/  app.py (Streamlit UI)  data.py (tested data layer)
+  dashboard/  app.py (Streamlit UI)  data.py (tested data layer)  theme.py (design tokens)  charts.py
   cli.py config.py schema.py evaluate.py
-tests/        174 tests: safety, live sensors over loopback, ingest edge cases, rules, ML, exports, CLI, dashboard
+tests/        201 tests: safety, live sensors over loopback, ingest edge cases, rules, ML, exports, CLI, dashboard
 docker/  docker-compose.yml  docker-compose.sensors.yml (free tier)  requirements/ (hash-locked deps)  docs/
 scripts/ demo.sh/.ps1 (local demo)  pull-logs.sh/.ps1 (download + analyse logs from a sensors-only server)
 deploy/  (guide, hardening, egress block, log export, maintenance, systemd, logrotate)

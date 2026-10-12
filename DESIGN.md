@@ -167,6 +167,13 @@ be archived and e-mailed safely. Anonymisation (mask or keyed hash) is applied *
 - to tables, explanations, URLs and commands containing IPs - and passwords are masked. STIX
 exports exclude credentials unless explicitly requested.
 
+The dashboard uses one set of design tokens (`dashboard/theme.py`) for its CSS, Plotly charts and
+the generated Streamlit theme. Light is the default and dark is available (`dashboard.theme`).
+Tests check that text and severity colours meet WCAG AA contrast. Severity is always shown as a
+label as well as a colour. The UI uses Streamlit's bundled fonts, so it makes no requests to font
+CDNs. The "Anonymise for screenshots" switch masks IPs and passwords in every view, including the
+custom HTML cards, which escape attacker-controlled text before rendering.
+
 ## 6. Deployment architecture
 Three containers with different exposure:
 

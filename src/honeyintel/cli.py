@@ -23,8 +23,10 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -325,6 +327,22 @@ def _dashboard_env(cfg: AppConfig, config_path: str | None) -> dict[str, str]:
     return env
 
 
+def _dashboard_workdir(cfg: AppConfig) -> Path:
+    """Private working dir holding the generated ``.streamlit/config.toml`` (theme, toolbar, telemetry off).
+
+    Streamlit reads project config from ``$CWD/.streamlit``; generating it from the
+    design tokens keeps the theme identical however the dashboard is launched.
+    """
+    from honeyintel.dashboard.theme import palette, streamlit_config_toml
+
+    work = Path(tempfile.mkdtemp(prefix="honeyintel-dashboard-"))
+    (work / ".streamlit").mkdir()
+    (work / ".streamlit" / "config.toml").write_text(
+        streamlit_config_toml(palette(cfg.dashboard.theme)), encoding="utf-8", newline="\n"
+    )
+    return work
+
+
 @app.command()
 def dashboard(
     ctx: typer.Context,
@@ -340,10 +358,13 @@ def dashboard(
         )
     cfg_path = state.config_path
     typer.echo(f"dashboard: http://{cfg.dashboard.bind}:{port or cfg.dashboard.port}")
+    work = _dashboard_workdir(cfg)
     try:
-        subprocess.run(_dashboard_command(cfg, port), env=_dashboard_env(cfg, cfg_path), check=False)  # noqa: S603
+        subprocess.run(_dashboard_command(cfg, port), env=_dashboard_env(cfg, cfg_path), cwd=work, check=False)  # noqa: S603
     except KeyboardInterrupt:
         typer.echo("stopped")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 @app.command()
@@ -376,10 +397,12 @@ def demo(
     worker = threading.Thread(target=run_forever, args=(cfg, interval, stop, 7), daemon=True)
     worker.start()
     dash: subprocess.Popen[bytes] | None = None
+    work: Path | None = None
     if with_dashboard:
         demo_cfg = data_dir / "demo-config.yaml"
         demo_cfg.write_text(dump_config(cfg), encoding="utf-8")
-        dash = subprocess.Popen(_dashboard_command(cfg, None), env=_dashboard_env(cfg, str(demo_cfg)))  # noqa: S603
+        work = _dashboard_workdir(cfg)
+        dash = subprocess.Popen(_dashboard_command(cfg, None), env=_dashboard_env(cfg, str(demo_cfg)), cwd=work)  # noqa: S603
     s = cfg.sensors
     typer.secho("honeyintel local demo - everything is bound to 127.0.0.1", bold=True)
     typer.echo(f"  SSH     ssh -p {s.ssh.port} root@127.0.0.1        (any password; ~30% of logins succeed)")
@@ -398,6 +421,8 @@ def demo(
         stop.set()
         if dash is not None:
             dash.terminate()
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
         typer.echo("demo stopped")
 
 

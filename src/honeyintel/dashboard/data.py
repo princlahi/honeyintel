@@ -88,10 +88,19 @@ def event_summary(row: dict[str, Any]) -> str:
     return str(et)
 
 
-def replay(events: pd.DataFrame, anon: Callable[[str], str] | None = None) -> pd.DataFrame:
-    """Ordered, human-readable timeline of everything one IP did."""
+def replay(
+    events: pd.DataFrame,
+    anon: Callable[[str], str] | None = None,
+    mask_secret: Callable[[str], str] | None = None,
+) -> pd.DataFrame:
+    """Ordered, human-readable timeline of everything one IP did.
+
+    ``anon`` rewrites IPs inside the text; ``mask_secret`` masks passwords (for screenshots).
+    """
     if events.empty:
         return pd.DataFrame(columns=["time", "session", "sensor", "event", "detail"])
+    if mask_secret is not None:
+        events = events.assign(password=events["password"].map(lambda v: mask_secret(str(v)) if pd.notna(v) else v))
     out = pd.DataFrame(
         {
             "time": events["ts"].dt.strftime("%Y-%m-%d %H:%M:%S"),
@@ -183,3 +192,87 @@ def anomaly_table(
             "Campaign": top["cluster_id"].map(lambda c: campaign_name(c, labels)),
         }
     ).reset_index(drop=True)
+
+
+def findings_table(findings: pd.DataFrame, anon: Callable[[str], str] | None = None) -> pd.DataFrame:
+    """Findings with analyst-facing column names (severity kept as a plain value for styling)."""
+    cols = [
+        "Severity",
+        "Finding",
+        "Technique",
+        "Tactic",
+        "Attacker IPs",
+        "Confidence",
+        "First seen",
+        "Last seen",
+        "Detector",
+    ]
+    if findings.empty:
+        return pd.DataFrame(columns=cols)
+    show = anon or (lambda ip: ip)
+
+    def ips(values: list[str]) -> str:
+        extra = f" +{len(values) - 3}" if len(values) > 3 else ""
+        return ", ".join(show(ip) for ip in values[:3]) + extra
+
+    return pd.DataFrame(
+        {
+            "Severity": findings["severity"].to_numpy(),
+            "Finding": findings["title"].to_numpy(),
+            "Technique": (findings["technique_id"] + " " + findings["technique_name"]).to_numpy(),
+            "Tactic": findings["tactic"].to_numpy(),
+            "Attacker IPs": findings["ips"].map(ips).to_numpy(),
+            "Confidence": findings["confidence"].to_numpy(),
+            "First seen": findings["first_seen"].to_numpy(),
+            "Last seen": findings["last_seen"].to_numpy(),
+            "Detector": findings["detector"].map({"rule": "Rule", "ml": "ML"}).fillna(findings["detector"]).to_numpy(),
+        }
+    )
+
+
+def coverage_table(coverage: pd.DataFrame) -> pd.DataFrame:
+    """ATT&CK coverage with readable headers."""
+    cols = ["Tactic", "Technique", "Findings", "Attacker IPs", "Max severity"]
+    if coverage.empty:
+        return pd.DataFrame(columns=cols)
+    return pd.DataFrame(
+        {
+            "Tactic": coverage["tactic"].to_numpy(),
+            "Technique": (coverage["technique_id"] + " " + coverage["technique_name"]).to_numpy(),
+            "Findings": coverage["findings"].to_numpy(),
+            "Attacker IPs": coverage["ips"].to_numpy(),
+            "Max severity": coverage["max_severity"].to_numpy(),
+        }
+    )
+
+
+def kpis(summary: dict[str, Any], findings: pd.DataFrame, geo: pd.DataFrame) -> list[tuple[str, str, str]]:
+    """Headline KPI cards: (label, value, context line)."""
+    sev = severity_counts(findings)
+    hosting = ""
+    if not geo.empty and "is_hosting" in geo and geo["is_hosting"].notna().any():
+        share = float(geo["is_hosting"].fillna(0).astype(bool).mean())
+        hosting = f"{share:.0%} hosting / cloud"
+    top_country = ""
+    if not geo.empty and geo["country"].notna().any():
+        top_country = str(geo.dropna(subset=["country"]).groupby("country")["events"].sum().idxmax())
+    return [
+        ("Events", f"{summary['events']:,}", f"{summary['connections']:,} connections"),
+        ("Source IPs", f"{summary['ips']:,}", hosting or f"{summary['sessions']:,} attacker sessions"),
+        ("Countries", f"{summary['countries']:,}", f"top: {top_country}" if top_country else "no GeoIP data"),
+        ("Login attempts", f"{summary['auth']:,}", f"{summary['auth_ok']:,} reached the fake shell"),
+        ("Shell commands", f"{summary['commands']:,}", f"{summary['http']:,} HTTP requests"),
+        ("Findings", f"{len(findings):,}", f"{sev['critical']} critical · {sev['high']} high"),
+    ]
+
+
+def window_label(start: Any, end: Any) -> str:
+    """Compact observation window, e.g. '1 Oct 2026 08:00 – 19:05 UTC'."""
+    if start is None or end is None or pd.isna(start) or pd.isna(end):
+        return "no data"
+    s, e = pd.Timestamp(start), pd.Timestamp(end)
+    if s.date() == e.date():
+        return f"{s.day} {s:%b %Y %H:%M} – {e:%H:%M} UTC"
+    if s.year == e.year:
+        return f"{s.day} {s:%b} – {e.day} {e:%b %Y} UTC"
+    return f"{s.day} {s:%b %Y} – {e.day} {e:%b %Y} UTC"
