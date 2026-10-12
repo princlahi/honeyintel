@@ -283,3 +283,43 @@ def test_run_evaluation_on_fixture(loaded, dataset, tmp_path: Path) -> None:  # 
     for cat in ("bruteforce", "password_spraying", "credential_stuffing", "honeytoken", "discovery", "proxy_abuse"):
         assert by_cat[cat].recall == 1.0, cat
         assert by_cat[cat].precision == 1.0, cat
+
+
+def test_dashboard_display_formatters(loaded) -> None:  # type: ignore[no-untyped-def]
+    engine, _ = loaded
+    assert dd.yes_no(pd.Series([1, 0, True, False, None, float("nan")])).tolist() == [
+        "yes",
+        "no",
+        "yes",
+        "no",
+        "no",
+        "no",
+    ]
+    asns = pd.DataFrame(
+        {
+            "asn": [64512.0, 64600.0],
+            "as_org": ["Example Cloud Hosting Ltd", "Demo Broadband"],
+            "is_hosting": [1, 0],
+            "ips": [3, 1],
+            "events": [40, 2],
+        }
+    )
+    table = dd.asn_table(asns)
+    assert list(table.columns) == ["ASN", "Network", "Hosting / cloud", "IPs", "Events"]
+    assert table["ASN"].tolist() == ["AS64512", "AS64600"] and table["Hosting / cloud"].tolist() == ["yes", "no"]
+    assert dd.asn_table(pd.DataFrame()).columns.tolist()[2] == "Hosting / cloud"
+    countries = stats.country_counts(stats.geo(engine))
+    assert dd.country_table(countries).columns.tolist() == ["Country", "Code", "IPs", "Events"]
+    assert dd.country_table(pd.DataFrame()).empty
+    camp = stats.campaigns(engine)
+    pts = dd.cluster_points(camp["ips"], camp["clusters"])
+    assert set(pts["status"]) <= {"anomaly", "normal"} and "anomaly" in set(pts["status"])
+    unclustered = pts["campaign"].eq("unclustered").tolist()
+    assert unclustered == sorted(unclustered)  # 'unclustered' rows come last
+    assert all(c == "unclustered" or c.startswith("#") for c in pts["campaign"])
+    top = dd.anomaly_table(camp["ips"], camp["clusters"], mask_ip, n=5)
+    assert top.columns.tolist() == ["IP", "Anomaly score", "Flagged as anomaly", "Campaign"]
+    assert len(top) == 5 and set(top["Flagged as anomaly"]) <= {"yes", "no"}
+    assert top["IP"].str.endswith(".x").all() and top["Anomaly score"].is_monotonic_decreasing
+    assert "-1" not in set(top["Campaign"].astype(str))
+    assert dd.anomaly_table(pd.DataFrame(), pd.DataFrame()).empty

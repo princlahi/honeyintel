@@ -115,11 +115,71 @@ def severity_counts(findings: pd.DataFrame) -> dict[str, int]:
     return {s: int(counts.get(s, 0)) for s in SEVERITY_ORDER}
 
 
+def yes_no(values: pd.Series) -> pd.Series:
+    """Render booleans / 0-1 integers as 'yes' / 'no' (missing -> 'no')."""
+    return values.map(lambda v: "yes" if pd.notna(v) and bool(v) else "no")
+
+
+def _campaign_labels(clusters: pd.DataFrame) -> dict[int, str]:
+    return clusters.set_index("cluster_id")["label"].to_dict() if not clusters.empty else {}
+
+
+def campaign_name(cluster_id: int, labels: dict[int, str]) -> str:
+    """'#3 Password sprayers', or 'unclustered' for HDBSCAN noise (-1)."""
+    return f"#{cluster_id} {labels[cluster_id]}" if cluster_id in labels else "unclustered"
+
+
 def cluster_points(ip_scores: pd.DataFrame, clusters: pd.DataFrame) -> pd.DataFrame:
-    """2-D projection points labelled with campaign names (noise = 'unclustered')."""
+    """2-D projection points with campaign names and an anomaly/normal status.
+
+    Sorted by campaign id with 'unclustered' last, so the chart legend reads in order.
+    """
+    cols = ["ip", "x", "y", "campaign", "anomaly_score", "status"]
     if ip_scores.empty:
-        return pd.DataFrame(columns=["ip", "x", "y", "campaign", "anomaly_score", "is_anomaly"])
-    labels = clusters.set_index("cluster_id")["label"].to_dict() if not clusters.empty else {}
+        return pd.DataFrame(columns=cols)
+    labels = _campaign_labels(clusters)
     df = ip_scores.copy()
-    df["campaign"] = df["cluster_id"].map(lambda c: f"#{c} {labels[c]}" if c in labels else "unclustered")
-    return df[["ip", "x", "y", "campaign", "anomaly_score", "is_anomaly"]]
+    df["campaign"] = df["cluster_id"].map(lambda c: campaign_name(c, labels))
+    df["status"] = df["is_anomaly"].map(lambda v: "anomaly" if bool(v) else "normal")
+    df["_unclustered"] = df["cluster_id"] < 0
+    df = df.sort_values(["_unclustered", "cluster_id", "ip"], kind="mergesort")
+    return df[cols].reset_index(drop=True)
+
+
+def asn_table(asns: pd.DataFrame) -> pd.DataFrame:
+    """'Top networks' table with readable headers and yes/no hosting."""
+    cols = {"asn": "ASN", "as_org": "Network", "is_hosting": "Hosting / cloud", "ips": "IPs", "events": "Events"}
+    if asns.empty:
+        return pd.DataFrame(columns=list(cols.values()))
+    out = asns.assign(asn=asns["asn"].map(lambda a: f"AS{int(a)}"), is_hosting=yes_no(asns["is_hosting"]))
+    return out[list(cols)].rename(columns=cols).reset_index(drop=True)
+
+
+def country_table(countries: pd.DataFrame) -> pd.DataFrame:
+    """'Top countries' table with readable headers."""
+    cols = {"country": "Country", "country_code": "Code", "ips": "IPs", "events": "Events"}
+    if countries.empty:
+        return pd.DataFrame(columns=list(cols.values()))
+    return countries[list(cols)].rename(columns=cols).reset_index(drop=True)
+
+
+def anomaly_table(
+    ip_scores: pd.DataFrame,
+    clusters: pd.DataFrame,
+    anon: Callable[[str], str] | None = None,
+    n: int = 15,
+) -> pd.DataFrame:
+    """Most anomalous attackers: IP, score, yes/no flag and campaign name."""
+    cols = ["IP", "Anomaly score", "Flagged as anomaly", "Campaign"]
+    if ip_scores.empty:
+        return pd.DataFrame(columns=cols)
+    labels = _campaign_labels(clusters)
+    top = ip_scores.sort_values("anomaly_score", ascending=False).head(n)
+    return pd.DataFrame(
+        {
+            "IP": top["ip"].map(anon) if anon is not None else top["ip"],
+            "Anomaly score": top["anomaly_score"].round(2),
+            "Flagged as anomaly": yes_no(top["is_anomaly"]),
+            "Campaign": top["cluster_id"].map(lambda c: campaign_name(c, labels)),
+        }
+    ).reset_index(drop=True)

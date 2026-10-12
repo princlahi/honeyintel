@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 from honeyintel.config import load_config
@@ -138,9 +139,9 @@ with tabs[0]:
         st.plotly_chart(px.area(tl, x="bucket", y="count", color="sensor"), width="stretch")
     c1, c2 = st.columns(2)
     c1.subheader("Top countries")
-    c1.dataframe(d["countries"], hide_index=True, width="stretch")
+    c1.dataframe(dd.country_table(d["countries"]), hide_index=True, width="stretch")  # type: ignore[arg-type]
     c2.subheader("Top networks (ASN)")
-    c2.dataframe(d["asns"], hide_index=True, width="stretch")
+    c2.dataframe(dd.asn_table(d["asns"]), hide_index=True, width="stretch")  # type: ignore[arg-type]
 
 # ----------------------------------------------------------------------------- credentials & targets
 with tabs[1]:
@@ -194,11 +195,26 @@ with tabs[3]:
             x="x",
             y="y",
             color="campaign",
-            symbol="is_anomaly",
             hover_name="label",
-            hover_data={"anomaly_score": ":.2f", "x": False, "y": False},
+            hover_data={"anomaly_score": ":.2f", "status": True, "x": False, "y": False},
+            labels={"campaign": "Campaign", "status": "Status", "anomaly_score": "Anomaly score"},
         )
-        fig.update_layout(height=520, xaxis_title="PCA 1", yaxis_title="PCA 2")
+        fig.update_traces(marker={"size": 10})
+        flagged = pts[pts["status"] == "anomaly"]
+        if not flagged.empty:
+            # one legend entry for anomalies, drawn as a ring around the campaign-coloured point
+            fig.add_trace(
+                go.Scatter(
+                    x=flagged["x"],
+                    y=flagged["y"],
+                    mode="markers",
+                    name="Anomaly (Isolation Forest)",
+                    marker={"symbol": "circle-open", "size": 22, "line": {"width": 2.5}, "color": "#ef4444"},
+                    hovertext=flagged["label"],
+                    hoverinfo="text",
+                )
+            )
+        fig.update_layout(height=520, xaxis_title="PCA 1", yaxis_title="PCA 2", legend_title_text="Campaign")
         st.plotly_chart(fig, width="stretch")
         for _, c in clusters.iterrows():
             with st.expander(f"Campaign #{c['cluster_id']}: {c['label']} ({c['n_members']} IPs)"):
@@ -206,10 +222,7 @@ with tabs[3]:
                 st.json(c["profile"], expanded=False)
                 st.code("\n".join(anon(ip) for ip in c["members"][:200]))
         st.subheader("Most anomalous attackers (Isolation Forest)")
-        top = ip_scores.sort_values("anomaly_score", ascending=False).head(15)
-        st.dataframe(
-            top.assign(ip=top["ip"].map(anon))[["ip", "anomaly_score", "is_anomaly", "cluster_id"]], hide_index=True
-        )
+        st.dataframe(dd.anomaly_table(ip_scores, clusters, anon), hide_index=True, width="stretch")
 
 # ----------------------------------------------------------------------------- findings
 with tabs[4]:
