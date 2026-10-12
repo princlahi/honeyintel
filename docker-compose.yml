@@ -1,0 +1,101 @@
+# honeyintel - three containers working as one pipeline.
+#
+#   sensors   -> internet-facing fake SSH/HTTP/Telnet; writes JSONL logs.
+#   engine    -> ingest + detect + report loop; network_mode: none.
+#   dashboard -> Streamlit, published on 127.0.0.1 only (use an SSH tunnel).
+#
+# Hardening on every container: unprivileged uid, read-only root filesystem,
+# all capabilities dropped, no-new-privileges, pids/memory/CPU limits, small
+# noexec tmpfs. Outbound traffic from the bridge networks is additionally
+# dropped on the host by deploy/scripts/docker-egress-block.sh (see
+# deploy/DEPLOYMENT.md) - Docker cannot publish ports from an "internal"
+# network, so egress blocking has to happen in the DOCKER-USER chain.
+#
+#   docker compose up -d --build
+#   docker compose logs -f sensors
+
+name: honeyintel
+
+x-hardening: &hardening
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  init: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  sensors:
+    <<: *hardening
+    build: { context: ., dockerfile: docker/Dockerfile.sensors }
+    image: honeyintel-sensors:1.0.0
+    command: ["sensors", "start"]
+    ports:
+      - "22:2222"     # fake SSH  (move your real sshd to a high port FIRST - see DEPLOYMENT.md)
+      - "80:8080"     # fake HTTP
+      - "23:2323"     # fake Telnet
+    volumes:
+      - ./config/docker.yaml:/etc/honeyintel/config.yaml:ro
+      - honey-logs:/data/logs
+      - honey-state:/data/state
+      - honey-payloads:/data/payloads
+    networks: [honeynet]
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.75
+    ulimits:
+      nofile: { soft: 4096, hard: 4096 }
+
+  engine:
+    <<: *hardening
+    build: { context: ., dockerfile: docker/Dockerfile.analysis }
+    image: honeyintel-analysis:1.0.0
+    command: ["pipeline", "--interval", "600", "--report-days", "7"]
+    network_mode: none            # no network at all (reverse DNS stays disabled)
+    volumes:
+      - ./config/docker.yaml:/etc/honeyintel/config.yaml:ro
+      - honey-logs:/data/logs:ro
+      - honey-db:/data/db
+      - honey-reports:/data/reports
+      - ./geoip:/data/geoip:ro    # optional GeoLite2 .mmdb files
+    depends_on: [sensors]
+    pids_limit: 64
+    mem_limit: 1536m
+    cpus: 1.0
+
+  dashboard:
+    <<: *hardening
+    image: honeyintel-analysis:1.0.0
+    command: ["dashboard"]
+    ports:
+      - "127.0.0.1:8501:8501"     # localhost only - never expose publicly
+    volumes:
+      - ./config/docker.yaml:/etc/honeyintel/config.yaml:ro
+      - honey-db:/data/db         # opened read-only by the app; WAL needs the dir writable
+    networks: [dashnet]
+    depends_on: [engine]
+    pids_limit: 64
+    mem_limit: 768m
+    cpus: 0.5
+
+networks:
+  honeynet:
+    driver: bridge
+    ipam:
+      config: [{ subnet: 172.30.53.0/24 }]
+  dashnet:
+    driver: bridge
+    ipam:
+      config: [{ subnet: 172.30.54.0/24 }]
+
+volumes:
+  honey-logs:
+  honey-state:
+  honey-payloads:
+  honey-db:
+  honey-reports:

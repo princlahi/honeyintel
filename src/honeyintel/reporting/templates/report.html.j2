@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} - {{ period_start }} to {{ period_end }}</title>
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--accent:#1f4e79;
+--crit:#7f1d1d;--high:#b91c1c;--med:#b45309;--low:#1d4ed8;--info:#4b5563}
+@media (prefers-color-scheme: dark){:root{--bg:#0f1115;--card:#171a21;--ink:#e5e7eb;--muted:#9ca3af;--line:#2a2f3a;--accent:#7fb2e5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:28px 18px 60px}
+header{border-bottom:3px solid var(--accent);padding-bottom:14px;margin-bottom:22px}
+h1{margin:0 0 4px;font-size:26px}h2{margin:34px 0 12px;font-size:20px;border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:16px;margin:18px 0 8px}
+.muted{color:var(--muted)}.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;background:var(--line)}
+.sev{color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:600;text-transform:uppercase}
+.sev-critical{background:var(--crit)}.sev-high{background:var(--high)}.sev-medium{background:var(--med)}.sev-low{background:var(--low)}.sev-info{background:var(--info)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.card b{display:block;font-size:22px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:13.5px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:rgba(127,127,127,.08);font-weight:600}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;word-break:break-all}
+.finding{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:10px 14px;margin:10px 0}
+.finding h4{margin:0 0 4px;font-size:15px}
+.chart{max-width:100%;height:auto}.chart .lbl{font-size:11px;fill:var(--ink)}.chart .val{font-size:11px;fill:var(--muted)}.chart .axis{stroke:var(--line)}
+.callout{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--med);padding:10px 14px;border-radius:6px}
+a{color:var(--accent)}
+@media print{body{background:#fff}.finding,.card,table{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>{{ title }}</h1>
+  <div class="muted">{{ organization }} &middot; Period: <b>{{ period_start }}</b> to <b>{{ period_end }}</b> &middot; Generated {{ generated }} by honeyintel {{ version }}</div>
+  {% if anonymized %}<div style="margin-top:6px"><span class="badge">IP addresses anonymised ({{ anonymize_mode }}) &middot; passwords masked</span></div>{% endif %}
+</header>
+
+<h2>Executive summary</h2>
+{% for p in executive_summary %}<p>{{ p }}</p>{% endfor %}
+
+<h2>Key statistics</h2>
+<div class="cards">
+  <div class="card"><b>{{ "{:,}".format(summary.events) }}</b>events</div>
+  <div class="card"><b>{{ "{:,}".format(summary.ips) }}</b>unique source IPs</div>
+  <div class="card"><b>{{ summary.countries }}</b>countries</div>
+  <div class="card"><b>{{ "{:,}".format(summary.sessions) }}</b>attacker sessions</div>
+  <div class="card"><b>{{ "{:,}".format(summary.auth) }}</b>login attempts</div>
+  <div class="card"><b>{{ "{:,}".format(summary.auth_ok) }}</b>fake-shell logins</div>
+  <div class="card"><b>{{ "{:,}".format(summary.commands) }}</b>shell commands</div>
+  <div class="card"><b>{{ "{:,}".format(summary.http) }}</b>HTTP requests</div>
+  <div class="card"><b>{{ n_findings }}</b>findings</div>
+  <div class="card"><b>{{ n_techniques }}</b>ATT&amp;CK techniques</div>
+</div>
+<p class="muted">Findings by severity:
+{% for s in ["critical","high","medium","low","info"] %}<span class="sev sev-{{ s }}">{{ s }} {{ severity_counts.get(s, 0) }}</span> {% endfor %}</p>
+
+<h2>Activity over time</h2>
+{{ charts.timeline | safe if charts.timeline else '<p class="muted">No data.</p>' | safe }}
+
+<h2>Attack sources</h2>
+<div class="grid2">
+  <div><h3>Top countries (unique IPs)</h3>{{ charts.countries | safe if charts.countries else '<p class="muted">No GeoIP data (add GeoLite2 databases).</p>' | safe }}</div>
+  <div><h3>Top networks (ASN)</h3>
+  {% if asns %}<table><tr><th>ASN</th><th>Organisation</th><th>Hosting</th><th class="num">IPs</th></tr>
+  {% for a in asns %}<tr><td>AS{{ a.asn|int }}</td><td>{{ a.as_org }}</td><td>{{ "yes" if a.is_hosting else "" }}</td><td class="num">{{ a.ips }}</td></tr>{% endfor %}
+  </table>{% else %}<p class="muted">No ASN data.</p>{% endif %}</div>
+</div>
+
+<h2>Credentials</h2>
+<div class="grid2">
+  <div><h3>Top usernames</h3>{{ charts.usernames | safe if charts.usernames else '<p class="muted">No login attempts.</p>' | safe }}</div>
+  <div><h3>Top passwords{% if anonymized %} (masked){% endif %}</h3>{{ charts.passwords | safe if charts.passwords else '<p class="muted">No login attempts.</p>' | safe }}</div>
+</div>
+{% if pairs %}<h3>Top username:password pairs</h3>
+<table><tr><th>Username</th><th>Password</th><th class="num">Attempts</th><th class="num">IPs</th></tr>
+{% for c in pairs %}<tr><td><code>{{ c.username }}</code></td><td><code>{{ c.password }}</code></td><td class="num">{{ c.count }}</td><td class="num">{{ c.ips }}</td></tr>{% endfor %}
+</table>{% endif %}
+
+<h2>What attackers targeted</h2>
+<div class="grid2">
+  <div><h3>Ports</h3>
+  {% if ports %}<table><tr><th>Port</th><th>Service</th><th class="num">Connections</th><th class="num">IPs</th></tr>
+  {% for p in ports %}<tr><td>{{ p.port|int if p.port == p.port else "-" }}</td><td>{{ p.sensor }}</td><td class="num">{{ p.connections }}</td><td class="num">{{ p.ips }}</td></tr>{% endfor %}
+  </table>{% else %}<p class="muted">No connections.</p>{% endif %}</div>
+  <div><h3>HTTP paths</h3>
+  {% if paths %}<table><tr><th>Path</th><th class="num">Requests</th><th class="num">IPs</th></tr>
+  {% for p in paths %}<tr><td><code>{{ p.value }}</code></td><td class="num">{{ p.count }}</td><td class="num">{{ p.ips }}</td></tr>{% endfor %}
+  </table>{% else %}<p class="muted">No HTTP requests.</p>{% endif %}</div>
+</div>
+{% if commands %}<h3>Most frequent shell commands</h3>
+<table><tr><th>Command</th><th class="num">Times</th><th class="num">IPs</th></tr>
+{% for c in commands %}<tr><td><code>{{ c.value }}</code></td><td class="num">{{ c.count }}</td><td class="num">{{ c.ips }}</td></tr>{% endfor %}
+</table>{% endif %}
+
+<h2>Notable attackers</h2>
+{% if notable %}<table><tr><th>IP</th><th>Country</th><th>Network</th><th class="num">Events</th><th>Max severity</th><th>Techniques</th><th>Campaign</th></tr>
+{% for a in notable %}<tr><td><code>{{ a.ip }}</code></td><td>{{ a.country or "-" }}</td><td>{{ a.as_org or "-" }}{% if a.is_hosting %} <span class="badge">hosting</span>{% endif %}</td>
+<td class="num">{{ a.events }}</td><td><span class="sev sev-{{ a.max_severity or 'info' }}">{{ a.max_severity or "-" }}</span></td><td><code>{{ a.techniques }}</code></td><td>{{ a.campaign }}</td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No attackers in range.</p>{% endif %}
+
+<h2>MITRE ATT&amp;CK coverage</h2>
+{% if coverage %}<table><tr><th>Tactic</th><th>Technique</th><th class="num">Findings</th><th class="num">IPs</th><th>Max severity</th></tr>
+{% for t in coverage %}<tr><td>{{ t.tactic }}</td><td><a href="{{ attack_urls[t.technique_id] }}">{{ t.technique_id }}</a> {{ t.technique_name }}</td>
+<td class="num">{{ t.findings }}</td><td class="num">{{ t.ips }}</td><td><span class="sev sev-{{ t.max_severity }}">{{ t.max_severity }}</span></td></tr>{% endfor %}
+</table>{% else %}<p class="muted">No findings in range.</p>{% endif %}
+
+<h2>Findings (highest severity first)</h2>
+{% for f in findings %}
+<div class="finding">
+  <h4><span class="sev sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.title }}</h4>
+  <div class="muted">{{ f.technique_id }} {{ f.technique_name }} &middot; {{ f.tactic }} &middot; confidence {{ "%.0f"|format(f.confidence * 100) }}% &middot; {{ f.detector }} &middot; first seen {{ f.first_seen }} &middot; <code>{{ f.ips }}</code></div>
+  <p style="margin:6px 0 0">{{ f.explanation }}</p>
+</div>
+{% else %}<p class="muted">No findings in range.</p>{% endfor %}
+{% if n_findings > findings|length %}<p class="muted">Showing {{ findings|length }} of {{ n_findings }} findings; see the dashboard for the full list.</p>{% endif %}
+
+<h2>Campaigns (behavioural clusters)</h2>
+{% if clusters %}<table><tr><th>#</th><th>Campaign</th><th class="num">IPs</th><th>Description</th></tr>
+{% for c in clusters %}<tr><td>{{ c.cluster_id }}</td><td>{{ c.label }}</td><td class="num">{{ c.n_members }}</td><td>{{ c.description }}</td></tr>{% endfor %}
+</table>
+<p class="muted">{{ n_anomalies }} attacker(s) were flagged as behavioural anomalies by the Isolation Forest.</p>
+{% else %}<p class="muted">Not enough data for clustering in this dataset.</p>{% endif %}
+
+<h2>Indicators</h2>
+<p>{% for k, v in indicator_counts.items() %}<span class="badge">{{ k }}: {{ v }}</span> {% endfor %}</p>
+<p class="muted">Full lists: <code>honeyintel iocs --format csv</code> / <code>--format stix</code>. URLs were recorded from attacker input and were never fetched.</p>
+{% if top_urls %}<h3>Payload URLs</h3><table><tr><th>URL</th><th class="num">Seen</th><th class="num">Sources</th></tr>
+{% for u in top_urls %}<tr><td><code>{{ u.value }}</code></td><td class="num">{{ u.count }}</td><td class="num">{{ u.n_sources }}</td></tr>{% endfor %}</table>{% endif %}
+{% if top_hashes %}<h3>Captured payload hashes (SHA-256)</h3><table><tr><th>SHA-256</th><th class="num">Seen</th><th class="num">Sources</th></tr>
+{% for h in top_hashes %}<tr><td><code>{{ h.value }}</code></td><td class="num">{{ h.count }}</td><td class="num">{{ h.n_sources }}</td></tr>{% endfor %}</table>{% endif %}
+
+<h2>Recommendations for defenders</h2>
+{% for r in recommendations %}<h3>{{ loop.index }}. {{ r.title }}</h3><p>{{ r.text }} <span class="muted">({{ r.techniques|join(", ") }})</span></p>
+{% else %}<p class="muted">No techniques observed.</p>{% endfor %}
+
+<h2>Methodology and limitations</h2>
+<div class="callout">
+<p>Data comes from low-interaction honeypot sensors: services that only <em>emulate</em> SSH, Telnet and a web application. No real commands are executed and no payloads are downloaded, so post-login behaviour is limited to what attackers attempt before noticing the emulation, and anything that depends on real command output is under-observed.</p>
+<p>Every connection to a honeypot is unsolicited, but not every source is malicious (research scanners such as Censys are labelled as such). Many attacking IPs are compromised or rented machines, so attribution to a person or organisation is not possible from this data. Detection thresholds were tuned on synthetic data; real-world precision and recall will differ. GeoIP data is approximate.</p>
+{% if anonymized %}<p>IP addresses in this report are anonymised ({{ anonymize_mode }}) and passwords are masked for safe sharing.</p>{% else %}<p><b>This report contains raw IP addresses and credentials. Treat it as confidential; generate it with <code>--anonymize</code> before sharing publicly.</b></p>{% endif %}
+</div>
+</main>
+</body>
+</html>

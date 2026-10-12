@@ -1,0 +1,41 @@
+# Configuration used by docker-compose.yml (mounted read-only into every container).
+# Paths are relative to data_dir (/data inside the containers).
+
+data_dir: /data
+log_level: INFO
+log_format: json
+
+sensors:
+  sensor_id: hp-01                    # change per honeypot host
+  log_dir: logs
+  state_dir: state
+  payload_dir: payloads
+  ssh:
+    port: 2222
+    advertised_port: 22               # what attackers connect to on the host
+    login_success_rate: 0.05
+    min_failed_before_success: 2
+  http:
+    port: 8080
+    advertised_port: 80
+    # honeytoken_password: set a unique value per deployment, or leave unset to
+    # generate one automatically (persisted in the state volume).
+  telnet:
+    port: 2323
+    advertised_port: 23
+
+engine:
+  db_path: db/honeyintel.db
+  quarantine_dir: db/quarantine
+  enrichment:
+    geoip_dir: geoip                  # mount GeoLite2-City.mmdb / GeoLite2-ASN.mmdb here
+    rdns_enabled: false               # engine container has no network anyway
+
+reporting:
+  out_dir: reports
+  organization: "Independent honeypot research"
+  anonymize: false
+
+dashboard:
+  bind: 0.0.0.0                       # inside the container; compose publishes on 127.0.0.1 only
+  port: 8501

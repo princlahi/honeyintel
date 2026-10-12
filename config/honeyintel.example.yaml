@@ -1,0 +1,137 @@
+# honeyintel - full configuration reference with defaults.
+#
+# Copy to ./honeyintel.yaml (picked up automatically), or pass --config PATH,
+# or set HONEYINTEL_CONFIG. Unknown keys are rejected. Relative paths resolve
+# against data_dir. HONEYINTEL_DATA_DIR / --data-dir override data_dir.
+
+data_dir: ./data
+log_level: INFO          # DEBUG | INFO | WARNING | ERROR
+log_format: text         # text | json   (operational log; attacker events always go to JSONL)
+
+sensors:
+  sensor_id: hp-01                  # identifies this honeypot host in events
+  log_dir: logs                     # JSON Lines events (events.jsonl + rotated files)
+  state_dir: state                  # SSH host keys, honeytoken, heartbeat
+  payload_dir: payloads             # inert gzip blobs named by SHA-256
+  capture_payloads: true
+  payload_max_bytes: 1048576        # per payload
+  payload_total_max_bytes: 268435456
+  rotate_max_bytes: 104857600       # rotate events.jsonl at 100 MB ...
+  rotate_keep: 20                   # ... keep 20 rotated files (bounded disk use)
+
+  limits:                           # applied per sensor
+    max_connections: 512            # concurrent connections
+    max_connections_per_ip: 8
+    conn_rate_per_ip: 1.0           # sustained new connections per second per IP
+    conn_burst_per_ip: 30
+    max_tracked_ips: 50000          # LRU bound on per-IP state
+    ratelimit_log_interval_s: 60    # at most one sensor.ratelimit event per IP+reason per minute
+
+  shell:                            # fake shell persona and caps (never executes anything)
+    hostname: web-prod-03
+    os_pretty_name: Ubuntu 22.04.4 LTS
+    kernel: 5.15.0-105-generic
+    arch: x86_64
+    cpu_model: Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz
+    cpu_count: 2
+    mem_total_kb: 4030464
+    max_line_length: 4096
+    max_commands: 300               # per session
+    idle_timeout_s: 180
+    max_session_s: 1200
+    max_output_bytes: 65536
+    max_fs_bytes: 262144            # in-memory fake filesystem overlay per session
+
+  ssh:
+    enabled: true
+    bind: 0.0.0.0
+    port: 2222
+    advertised_port: null           # port reported in events (e.g. 22 behind Docker); null = bound port
+    server_version: OpenSSH_8.9p1 Ubuntu-3ubuntu0.10
+    login_timeout_s: 60
+    max_auth_attempts: 6            # per connection
+    login_success_rate: 0.05        # fraction of logins accepted into the fake shell
+    min_failed_before_success: 2
+    accepted_credentials: []        # e.g. ["root:root"] - always accepted
+
+  http:
+    enabled: true
+    bind: 0.0.0.0
+    port: 8080
+    advertised_port: null
+    server_header: Apache/2.4.52 (Ubuntu)
+    site_title: Acme Logistics - Partner Portal
+    max_header_bytes: 16384
+    max_headers: 100
+    max_body_bytes: 65536
+    read_timeout_s: 15
+    honeytoken_password: null       # null = random, persisted in state_dir/honeytoken.txt
+
+  telnet:
+    enabled: true
+    bind: 0.0.0.0
+    port: 2323
+    advertised_port: null
+    banner: Ubuntu 22.04.4 LTS
+    login_timeout_s: 60
+    max_auth_attempts: 3
+    login_success_rate: 0.1
+    min_failed_before_success: 1
+    accepted_credentials: []
+
+engine:
+  db_path: honeyintel.db
+  ingest_batch_size: 2000
+  max_line_bytes: 1048576           # longer lines are quarantined, not loaded
+  quarantine_dir: quarantine
+  quarantine_max_bytes: 10485760
+  session_gap_minutes: 30           # attacker-session split on inactivity
+  lock_retries: 8                   # SQLite "database is locked" retries
+  lock_base_delay_s: 0.25
+
+  enrichment:
+    geoip_dir: geoip                # GeoLite2-City.mmdb (or -Country) + GeoLite2-ASN.mmdb
+    static_geo_file: null           # optional JSON {ip: {country_code, asn, as_org, ...}}
+    rdns_enabled: false             # PTR lookups can alert the attacker; opt in deliberately
+    rdns_timeout_s: 2.0
+    rdns_max_lookups: 500
+    refresh_days: 30
+
+  rules:
+    bruteforce_min_attempts: 10
+    stuffing_min_usernames: 8
+    stuffing_min_passwords: 8
+    stuffing_max_passwords_per_user: 2.0
+    spraying_min_usernames: 8
+    spraying_max_password_ratio: 0.34
+    distributed_spray_min_usernames: 10
+    distributed_spray_min_ips: 3
+    scan_min_ports: 3
+    scan_min_empty_connections: 3
+    web_scan_min_paths: 15
+    web_scan_min_error_ratio: 0.6
+    hassh_campaign_min_ips: 5
+    bot_wordlist_min_matches: 4
+    extra_fingerprints_file: null   # YAML list of extra UA / client / HASSH / command fingerprints
+
+  ml:
+    enabled: true
+    contamination: 0.05             # expected share of anomalous attackers
+    min_samples: 20                 # skip ML below this many IPs
+    random_state: 42
+    n_estimators: 200
+    clustering: hdbscan             # hdbscan | dbscan
+    min_cluster_size: 4
+    dbscan_eps: 1.2
+
+reporting:
+  out_dir: reports
+  organization: Independent honeypot research
+  anonymize: false                  # default for reports
+  anonymize_mode: mask              # mask (203.0.113.x) | hash (keyed pseudonym)
+  anonymize_salt: ""                # set a private random value when using hash mode
+  top_n: 10
+
+dashboard:
+  bind: 127.0.0.1                   # keep on localhost; use an SSH tunnel
+  port: 8501

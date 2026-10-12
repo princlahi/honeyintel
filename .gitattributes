@@ -1,0 +1,8 @@
+# Keep LF everywhere: shell scripts, systemd units and Dockerfiles break with CRLF
+# (e.g. when the repository is cloned on Windows and copied to a Linux VPS).
+* text=auto eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.gz binary
+*.mmdb binary

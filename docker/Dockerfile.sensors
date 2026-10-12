@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1
+#
+# Internet-facing honeypot sensors. Deliberately minimal: only honeyintel core
+# + asyncssh are installed (no pandas / scikit-learn / streamlit), the process
+# runs as an unprivileged user and the compose file adds a read-only root
+# filesystem, no capabilities and no-new-privileges.
+
+FROM python:3.12.7-slim-bookworm AS build
+WORKDIR /src
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[sensors]"
+
+FROM python:3.12.7-slim-bookworm
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HONEYINTEL_CONFIG=/etc/honeyintel/config.yaml
+RUN groupadd --system --gid 10001 honey \
+ && useradd --system --uid 10001 --gid honey --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin honey
+COPY --from=build /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels "honeyintel[sensors]" \
+ && rm -rf /wheels \
+ # Mount points owned by the runtime user: named volumes inherit this ownership.
+ && mkdir -p /data/logs /data/state /data/payloads \
+ && chown -R 10001:10001 /data \
+ && chmod 0750 /data/logs /data/state /data/payloads
+USER 10001:10001
+WORKDIR /data
+# Unprivileged ports; docker-compose publishes them as 22/80/23 on the host.
+EXPOSE 2222 8080 2323
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["honeyintel", "sensors", "health"]
+ENTRYPOINT ["honeyintel"]
+CMD ["sensors", "start"]

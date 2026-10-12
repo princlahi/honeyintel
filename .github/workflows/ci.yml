@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.17.0 shellcheck-py==0.11.0.1
+      - name: ruff check
+        run: ruff check src tests
+      - name: ruff format
+        run: ruff format --check src tests
+      - name: shellcheck deployment and demo scripts
+        run: shellcheck deploy/scripts/*.sh scripts/demo.sh
+
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Tests with coverage gate
+        run: pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=80
+      - uses: actions/upload-artifact@v4
+        if: matrix.python-version == '3.12'
+        with:
+          name: coverage-xml
+          path: coverage.xml
+
+  docker:
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose file
+        run: docker compose config --quiet
+      - name: Build images
+        run: |
+          docker build -f docker/Dockerfile.sensors -t honeyintel-sensors:ci .
+          docker build -f docker/Dockerfile.analysis -t honeyintel-analysis:ci .
+      - name: Sensor image does not contain analysis dependencies
+        run: |
+          docker run --rm --entrypoint python honeyintel-sensors:ci -c "import importlib.util as u, sys; sys.exit(any(u.find_spec(m) for m in ('pandas','sklearn','streamlit')))"
+      - name: Smoke test (read-only, no capabilities, unprivileged)
+        run: |
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD/config/docker.yaml:/etc/honeyintel/config.yaml:ro" honeyintel-sensors:ci version
+          docker run --rm --read-only --cap-drop ALL --network none --tmpfs /tmp \
+            -v "$PWD/config/docker.yaml:/etc/honeyintel/config.yaml:ro" honeyintel-analysis:ci config show

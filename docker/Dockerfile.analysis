@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+#
+# Analysis image used by two services: the engine (ingest -> detect -> report
+# loop, no network at all) and the dashboard (bound to localhost on the host).
+
+FROM python:3.12.7-slim-bookworm AS build
+WORKDIR /src
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+RUN pip wheel --no-cache-dir --wheel-dir /wheels ".[dashboard]"
+
+FROM python:3.12.7-slim-bookworm
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HONEYINTEL_CONFIG=/etc/honeyintel/config.yaml \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    STREAMLIT_SERVER_HEADLESS=true \
+    HOME=/tmp
+RUN groupadd --system --gid 10001 honey \
+ && useradd --system --uid 10001 --gid honey --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin honey
+COPY --from=build /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels "honeyintel[dashboard]" \
+ && rm -rf /wheels \
+ && mkdir -p /data/logs /data/db /data/reports /data/geoip \
+ && chown -R 10001:10001 /data \
+ && chmod 0750 /data/db /data/reports
+USER 10001:10001
+WORKDIR /data
+EXPOSE 8501
+ENTRYPOINT ["honeyintel"]
+CMD ["pipeline", "--interval", "600"]

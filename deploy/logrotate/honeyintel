@@ -1,0 +1,13 @@
+# /etc/logrotate.d/honeyintel
+# The honeypot event logs rotate themselves (size-based, inside the sensor) and
+# are compressed/pruned by deploy/scripts/maintenance.sh. This file rotates the
+# host-side maintenance log written by honeyintel-maintenance.service.
+/var/log/honeyintel-maintenance.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root adm
+}

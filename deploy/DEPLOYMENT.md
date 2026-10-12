@@ -1,0 +1,249 @@
+# Deploying honeyintel on a small cloud VPS
+
+> [!WARNING]
+> **Never run this on a home network, a work network, or any machine with anything valuable on it.**
+> A honeypot invites hostile traffic by design. Use a dedicated, disposable VPS in its own
+> cloud account/project, with no credentials, keys, VPN access or data belonging to anything else.
+> Only deploy on infrastructure you own or are explicitly permitted to use, and **read your
+> provider's terms of service / acceptable-use policy first** - some providers forbid honeypots
+> or require you to tell them. See [`SECURITY.md`](../SECURITY.md) for the legal and ethics notes.
+
+This guide takes a fresh Ubuntu 24.04 (or 22.04) VPS to a running honeypot in about 30 minutes.
+Commands marked **(laptop)** run on your own computer; everything else runs on the server.
+
+## 0. What you need
+
+| Item | Recommendation |
+|---|---|
+| VPS | 1 vCPU, 1-2 GB RAM, 25 GB disk, public IPv4. Any provider whose AUP allows honeypots. |
+| OS | Ubuntu 24.04 LTS (22.04 also works) |
+| Account | A **separate** cloud account or project, billing alerts on, no other resources in it |
+| Your laptop | An SSH key pair (`ssh-keygen -t ed25519`) |
+| Optional | A free MaxMind account for the GeoLite2 City + ASN databases |
+
+The finished layout:
+
+```
+internet ──► :22  ──► sensors (fake SSH)      ─┐
+         ──► :80  ──► sensors (fake HTTP)      ├─► JSONL logs ─► engine (no network) ─► SQLite ─► dashboard (127.0.0.1:8501)
+         ──► :23  ──► sensors (fake Telnet)   ─┘                                                    ▲
+you      ──► :49222 (real sshd, key-only) ───────────────────── SSH tunnel ──────────────────────────┘
+```
+
+## 1. First login and an admin user
+
+**(laptop)** Log in with the credentials/key your provider gave you:
+
+```bash
+ssh root@SERVER_IP
+```
+
+Create a non-root admin user and give it your key:
+
+```bash
+adduser alice
+usermod -aG sudo alice
+mkdir -p /home/alice/.ssh && cp ~/.ssh/authorized_keys /home/alice/.ssh/
+chown -R alice:alice /home/alice/.ssh && chmod 700 /home/alice/.ssh && chmod 600 /home/alice/.ssh/authorized_keys
+apt-get update && apt-get -y upgrade && apt-get install -y git sqlite3
+```
+
+## 2. Get the code
+
+```bash
+git clone https://github.com/your-user/honeyintel.git /opt/honeyintel
+chmod +x /opt/honeyintel/deploy/scripts/*.sh
+```
+
+## 3. Move the real SSH to a high port, key-only, and set up the firewall
+
+The honeypot needs port 22, so the real `sshd` moves to a high port (49222 here), accepts only
+keys, refuses root, and only lets your admin user in. `harden-host.sh` does this and also
+configures `ufw` (deny inbound by default; allow the admin port rate-limited plus 22/80/23 for the
+honeypot) and turns on unattended security upgrades. It refuses to run if your admin user has no
+authorized key, so you cannot lock yourself out by accident.
+
+```bash
+cd /opt/honeyintel
+ADMIN_USER=alice ADMIN_SSH_PORT=49222 ./deploy/scripts/harden-host.sh
+```
+
+**Keep that session open.** **(laptop)** In a *second* terminal, prove the new port works:
+
+```bash
+ssh -p 49222 alice@SERVER_IP
+```
+
+Only after this works, close the first session. Recommended `~/.ssh/config` entry **(laptop)**:
+
+```
+Host honeypot
+    HostName SERVER_IP
+    Port 49222
+    User alice
+    IdentityFile ~/.ssh/id_ed25519
+    LocalForward 8501 127.0.0.1:8501
+```
+
+The resulting firewall is equivalent to:
+
+```bash
+ufw default deny incoming
+ufw default allow outgoing
+ufw limit 49222/tcp      # real sshd (admin)
+ufw allow 22/tcp         # honeypot SSH
+ufw allow 80/tcp         # honeypot HTTP
+ufw allow 23/tcp         # honeypot Telnet
+ufw enable
+```
+
+> Ports published by Docker bypass `ufw` (Docker programs iptables itself). That is why the
+> compose file publishes only the three honeypot ports plus the dashboard on `127.0.0.1`, and why
+> container egress is blocked separately in step 6.
+
+## 4. Install Docker Engine
+
+Use Docker's official repository (not the distribution's `docker.io` package):
+
+```bash
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+```
+
+## 5. Configure and start honeyintel
+
+Edit `config/docker.yaml`:
+
+* `sensors.sensor_id` - a name for this host (useful when you run several);
+* `sensors.http.honeytoken_password` - optional; leave unset for a random per-deployment value;
+* persona settings under `sensors.shell` if you want a different fake hostname/OS.
+
+Optional GeoIP: download `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` (MaxMind account, or
+`geoipupdate`) into `/opt/honeyintel/geoip/`. Without them everything still works; maps and ASN
+tables stay empty.
+
+```bash
+cd /opt/honeyintel
+mkdir -p geoip
+docker compose up -d --build
+docker compose ps            # sensors should become "healthy" within a minute
+docker compose logs -f sensors
+```
+
+## 6. Block outbound traffic from the containers
+
+The sensors must never be able to initiate connections. The engine container already has
+`network_mode: none`; the two bridge networks get DROP rules in Docker's `DOCKER-USER` chain
+(replies to inbound connections are still allowed). Install the unit so the rules survive reboots
+and Docker restarts:
+
+```bash
+cp deploy/systemd/honeyintel-egress.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now honeyintel-egress.service
+./deploy/scripts/docker-egress-block.sh status
+```
+
+Verify from inside the honeypot network (should **fail** with a timeout):
+
+```bash
+docker run --rm --network honeyintel_honeynet busybox:1.36 wget -T 5 -q -O- http://example.com/ && echo "EGRESS OPEN - investigate" || echo "egress blocked"
+```
+
+Blocked attempts are logged by the kernel with the prefix `honeyintel-egress:`
+(`journalctl -k | grep honeyintel-egress`). A hit there means something inside a container tried
+to reach out - treat it as a possible compromise of the honeypot and rebuild the server.
+
+## 7. Check that it works
+
+**(laptop)**
+
+```bash
+ssh -o StrictHostKeyChecking=no -p 22 root@SERVER_IP     # the fake SSH; any password; Ctrl+C
+curl -s http://SERVER_IP/ | head -5                        # the decoy landing page
+```
+
+Your own test traffic shows up like any attacker's. Real attacks typically start within minutes of
+the IP going live.
+
+## 8. Dashboard through an SSH tunnel
+
+The dashboard listens on `127.0.0.1:8501` on the server only. **(laptop)**
+
+```bash
+ssh -p 49222 -L 8501:127.0.0.1:8501 alice@SERVER_IP     # or simply: ssh honeypot
+```
+
+Then open <http://localhost:8501>. Analysis refreshes every 10 minutes (the engine's pipeline
+interval); use **Refresh data** in the sidebar after a cycle.
+
+## 9. Log rotation and backups
+
+Rotation happens in three layers:
+
+1. the sensors rotate `events.jsonl` by size (`rotate_max_bytes`, default 100 MB) and keep
+   `rotate_keep` files - disk use is bounded even if nothing else runs;
+2. a daily timer gzips rotated files and deletes archives older than 90 days;
+3. Docker's own container logs are capped at 3 x 10 MB per container.
+
+Backups: the same daily job writes `/var/backups/honeyintel/honeyintel-<timestamp>.tar.gz`
+(compressed logs + an online, WAL-safe SQLite backup) and keeps 14 days. Set `BACKUP_REMOTE` in
+the unit to also copy each backup off-host with `rsync`.
+
+```bash
+cp deploy/systemd/honeyintel-maintenance.service deploy/systemd/honeyintel-maintenance.timer /etc/systemd/system/
+cp deploy/logrotate/honeyintel /etc/logrotate.d/honeyintel
+systemctl daemon-reload
+systemctl enable --now honeyintel-maintenance.timer
+systemctl start honeyintel-maintenance.service && tail /var/log/honeyintel-maintenance.log
+```
+
+Backups contain IP addresses (personal data) and attacker-supplied credentials: keep the backup
+directory root-only and encrypt anything you copy off the server.
+
+## 10. Reports and indicators
+
+```bash
+cd /opt/honeyintel
+docker compose exec engine honeyintel report --days 7 --anonymize      # safe-to-share version
+docker compose exec engine honeyintel report --days 7                  # internal version
+docker compose exec engine honeyintel iocs --format stix --anonymize --out /data/reports/iocs.stix.json
+docker compose cp engine:/data/reports ./reports-export
+```
+
+**(laptop)** `scp -P 49222 -r alice@SERVER_IP:/opt/honeyintel/reports-export .`
+
+The engine also writes a 7-day report automatically after each analysis cycle that ingested new
+events.
+
+## 11. Operating it
+
+| Task | Command |
+|---|---|
+| Status / health | `docker compose ps` |
+| Live sensor log | `docker compose logs -f sensors` |
+| Force an analysis cycle | `docker compose exec engine honeyintel pipeline --once` |
+| Disk usage | `docker system df -v` |
+| Update | `git pull && docker compose up -d --build` |
+| Stop everything | `docker compose down` (data volumes are kept) |
+| Destroy all data | `docker compose down -v` |
+
+Rebuild the VPS from scratch periodically (and immediately after any `honeyintel-egress` log
+hit or unexplained process). It is disposable by design.
+
+## 12. Troubleshooting
+
+* **Locked out of SSH** - use your provider's web console, delete
+  `/etc/ssh/sshd_config.d/00-honeyintel-admin.conf`, `systemctl restart ssh`.
+* **`bind: address already in use` for port 22** - the real sshd still listens on 22
+  (socket activation on Ubuntu 22.10+). Re-run `harden-host.sh` or
+  `systemctl disable --now ssh.socket && systemctl restart ssh`.
+* **Sensors unhealthy** - `docker compose logs sensors`; most often a permissions problem on a
+  volume created by an older image (`docker compose down -v` then `up -d` recreates them).
+* **Empty map** - add the GeoLite2 `.mmdb` files to `./geoip` and wait for the next cycle; IPs
+  that were cached without GeoIP data are re-enriched automatically once a database is present.
+* **Dashboard "No database"** - the engine has not completed its first cycle yet
+  (`docker compose logs engine`).

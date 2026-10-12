@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Runtime data: logs, databases, captured payloads, reports, GeoIP databases.
+# Never commit collected honeypot data -- it contains personal data (IPs) and
+# possibly real victims' credentials from attacker combo lists.
+data/
+*.db
+*.db-wal
+*.db-shm
+*.mmdb
+honeyintel.yaml
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

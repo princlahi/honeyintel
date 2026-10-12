@@ -1,0 +1,163 @@
+{% macro cell(v) %}{{ (v|string).replace("|", "\\|").replace("\n", " ") }}{% endmacro %}
+# {{ title }}
+
+**{{ organization }}** · Period: **{{ period_start }}** to **{{ period_end }}** · Generated {{ generated }} by honeyintel {{ version }}
+{% if anonymized %}
+
+> IP addresses anonymised ({{ anonymize_mode }}); passwords masked.
+{% endif %}
+
+## Executive summary
+
+{% for p in executive_summary %}
+{{ p }}
+
+{% endfor %}
+## Key statistics
+
+| Metric | Value |
+|---|---:|
+| Events | {{ "{:,}".format(summary.events) }} |
+| Unique source IPs | {{ "{:,}".format(summary.ips) }} |
+| Countries | {{ summary.countries }} |
+| Attacker sessions | {{ "{:,}".format(summary.sessions) }} |
+| Login attempts | {{ "{:,}".format(summary.auth) }} |
+| Fake-shell logins | {{ "{:,}".format(summary.auth_ok) }} |
+| Shell commands | {{ "{:,}".format(summary.commands) }} |
+| HTTP requests | {{ "{:,}".format(summary.http) }} |
+| Findings | {{ n_findings }} (critical {{ severity_counts.get("critical", 0) }}, high {{ severity_counts.get("high", 0) }}, medium {{ severity_counts.get("medium", 0) }}, low {{ severity_counts.get("low", 0) }}, info {{ severity_counts.get("info", 0) }}) |
+| ATT&CK techniques | {{ n_techniques }} |
+
+## Attack sources
+
+{% if countries %}
+| Country | IPs | Events |
+|---|---:|---:|
+{% for c in countries %}
+| {{ cell(c.country) }} | {{ c.ips }} | {{ c.events }} |
+{% endfor %}
+{% else %}
+_No GeoIP data (add GeoLite2 databases)._
+{% endif %}
+
+{% if asns %}
+| ASN | Organisation | Hosting | IPs |
+|---|---|---|---:|
+{% for a in asns %}
+| AS{{ a.asn|int }} | {{ cell(a.as_org) }} | {{ "yes" if a.is_hosting else "" }} | {{ a.ips }} |
+{% endfor %}
+{% endif %}
+
+## Credentials
+
+{% if pairs %}
+| Username | Password | Attempts | IPs |
+|---|---|---:|---:|
+{% for c in pairs %}
+| `{{ cell(c.username) }}` | `{{ cell(c.password) }}` | {{ c.count }} | {{ c.ips }} |
+{% endfor %}
+{% else %}
+_No login attempts._
+{% endif %}
+
+## What attackers targeted
+
+{% if paths %}
+| HTTP path | Requests | IPs |
+|---|---:|---:|
+{% for p in paths %}
+| `{{ cell(p.value) }}` | {{ p.count }} | {{ p.ips }} |
+{% endfor %}
+{% endif %}
+
+{% if commands %}
+| Shell command | Times | IPs |
+|---|---:|---:|
+{% for c in commands %}
+| `{{ cell(c.value) }}` | {{ c.count }} | {{ c.ips }} |
+{% endfor %}
+{% endif %}
+
+## Notable attackers
+
+{% if notable %}
+| IP | Country | Network | Events | Max severity | Techniques | Campaign |
+|---|---|---|---:|---|---|---|
+{% for a in notable %}
+| `{{ a.ip }}` | {{ cell(a.country or "-") }} | {{ cell(a.as_org or "-") }} | {{ a.events }} | {{ a.max_severity or "-" }} | {{ cell(a.techniques) }} | {{ cell(a.campaign) }} |
+{% endfor %}
+{% else %}
+_No attackers in range._
+{% endif %}
+
+## MITRE ATT&CK coverage
+
+{% if coverage %}
+| Tactic | Technique | Findings | IPs | Max severity |
+|---|---|---:|---:|---|
+{% for t in coverage %}
+| {{ t.tactic }} | [{{ t.technique_id }}]({{ attack_urls[t.technique_id] }}) {{ t.technique_name }} | {{ t.findings }} | {{ t.ips }} | {{ t.max_severity }} |
+{% endfor %}
+{% else %}
+_No findings in range._
+{% endif %}
+
+## Findings (highest severity first)
+
+{% for f in findings %}
+### [{{ f.severity|upper }}] {{ f.title }}
+
+*{{ f.technique_id }} {{ f.technique_name }} · {{ f.tactic }} · confidence {{ "%.0f"|format(f.confidence * 100) }}% · {{ f.detector }} · first seen {{ f.first_seen }} · `{{ f.ips }}`*
+
+{{ f.explanation }}
+
+{% else %}
+_No findings in range._
+{% endfor %}
+{% if n_findings > findings|length %}
+_Showing {{ findings|length }} of {{ n_findings }} findings._
+{% endif %}
+
+## Campaigns (behavioural clusters)
+
+{% if clusters %}
+| # | Campaign | IPs | Description |
+|---|---|---:|---|
+{% for c in clusters %}
+| {{ c.cluster_id }} | {{ cell(c.label) }} | {{ c.n_members }} | {{ cell(c.description) }} |
+{% endfor %}
+
+{{ n_anomalies }} attacker(s) were flagged as behavioural anomalies by the Isolation Forest.
+{% else %}
+_Not enough data for clustering in this dataset._
+{% endif %}
+
+## Indicators
+
+{% for k, v in indicator_counts.items() %}
+- **{{ k }}**: {{ v }}
+{% endfor %}
+
+{% if top_urls %}
+| Payload URL (never fetched) | Seen | Sources |
+|---|---:|---:|
+{% for u in top_urls %}
+| `{{ cell(u.value) }}` | {{ u.count }} | {{ u.n_sources }} |
+{% endfor %}
+{% endif %}
+
+## Recommendations for defenders
+
+{% for r in recommendations %}
+{{ loop.index }}. **{{ r.title }}** - {{ r.text }} _({{ r.techniques|join(", ") }})_
+{% else %}
+_No techniques observed._
+{% endfor %}
+
+## Methodology and limitations
+
+Data comes from low-interaction honeypot sensors that only emulate SSH, Telnet and a web application. No real commands are executed and no payloads are downloaded, so post-login behaviour is limited to what attackers attempt before noticing the emulation. Many attacking IPs are compromised or rented machines; attribution is not possible from this data. Detection thresholds were tuned on synthetic data, so real-world precision and recall will differ. GeoIP data is approximate.
+{% if not anonymized %}
+
+**This report contains raw IP addresses and credentials. Treat it as confidential; regenerate with `--anonymize` before sharing.**
+{% endif %}

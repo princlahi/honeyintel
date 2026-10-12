@@ -1,0 +1,14 @@
+[Unit]
+Description=honeyintel - block outbound connections from honeypot containers
+After=docker.service
+PartOf=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/honeyintel/deploy/scripts/docker-egress-block.sh apply
+ExecStop=/opt/honeyintel/deploy/scripts/docker-egress-block.sh remove
+
+[Install]
+WantedBy=multi-user.target docker.service

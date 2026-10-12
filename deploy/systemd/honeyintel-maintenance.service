@@ -1,0 +1,12 @@
+[Unit]
+Description=honeyintel - compress/prune logs and back up data
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=RETENTION_DAYS=90 BACKUP_KEEP_DAYS=14 BACKUP_DIR=/var/backups/honeyintel
+# Environment=BACKUP_REMOTE=backup@backup-host.example:/srv/honeyintel/
+ExecStart=/bin/sh -c '/opt/honeyintel/deploy/scripts/maintenance.sh >> /var/log/honeyintel-maintenance.log 2>&1'
+Nice=10
+IOSchedulingClass=idle
