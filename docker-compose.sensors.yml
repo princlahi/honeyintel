@@ -1,0 +1,32 @@
+# honeyintel - SENSORS ONLY, for a small / free-tier server (1 GB RAM is plenty).
+#
+# The analysis engine and dashboard run on your own computer instead: pull the
+# logs down with scripts/pull-logs.ps1 (Windows) or scripts/pull-logs.sh and
+# they are ingested, analysed and shown locally. Nothing you care about lives
+# on the internet-facing server.
+#
+#   docker compose -f docker-compose.sensors.yml up -d --build
+#
+# The sensor definition (hardening, limits, ports, volumes) is inherited from
+# docker-compose.yml so there is exactly one place to change it. The project
+# name, network subnet and volume names are identical, so the egress-block,
+# maintenance and log-export scripts work unchanged.
+
+name: honeyintel
+
+services:
+  sensors:
+    extends:
+      file: docker-compose.yml
+      service: sensors
+
+networks:
+  honeynet:
+    driver: bridge
+    ipam:
+      config: [{ subnet: 172.30.53.0/24 }]
+
+volumes:
+  honey-logs:
+  honey-state:
+  honey-payloads:

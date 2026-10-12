@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# honeyintel - stream the sensor event logs to stdout as a tar.gz archive.
+#
+# Installed by setup-log-export.sh as /usr/local/sbin/honeyintel-export-logs and
+# run by your admin user via a sudoers rule that allows exactly this command
+# (the Docker volume is root-only). scripts/pull-logs.* call it over SSH:
+#
+#   ssh honeypot sudo /usr/local/sbin/honeyintel-export-logs <since-epoch> > logs.tar.gz
+#
+# Only files modified after <since-epoch> are included: rotated files never
+# change after rotation and the active events.jsonl is always newer, so
+# repeated pulls transfer little. Overlap is harmless - ingest is idempotent.
+#
+# The argument is strictly validated, and sudo's env_reset means a caller cannot
+# redirect it with environment variables; HONEYINTEL_LOG_DIR / COMPOSE_PROJECT
+# only take effect when the script is run directly (e.g. for testing).
+
+set -euo pipefail
+
+since="${1:-0}"
+[[ "$since" =~ ^[0-9]{1,12}$ ]] || { echo "usage: $0 [unix-epoch-seconds]" >&2; exit 2; }
+
+if [[ -n "${HONEYINTEL_LOG_DIR:-}" ]]; then
+  logs="$HONEYINTEL_LOG_DIR"
+else
+  logs="$(docker volume inspect -f '{{ .Mountpoint }}' "${COMPOSE_PROJECT:-honeyintel}_honey-logs")"
+fi
+[[ -d "$logs" ]] || { echo "log directory not found: $logs" >&2; exit 1; }
+
+cd "$logs"
+find . -maxdepth 1 -type f \( -name 'events*.jsonl' -o -name 'events*.jsonl.gz' \) -newermt "@$since" -print0 \
+  | tar --null --no-recursion -czf - -T -

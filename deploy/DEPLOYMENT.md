@@ -30,6 +30,17 @@ internet ──► :22  ──► sensors (fake SSH)      ─┐
 you      ──► :49222 (real sshd, key-only) ───────────────────── SSH tunnel ──────────────────────────┘
 ```
 
+### Two ways to run it
+
+| | **A. Full stack on the server** (steps 1-12) | **B. Free tier: sensors on the server, analysis on your PC** ([section 13](#13-free-tier-option-sensors-on-the-server-analysis-on-your-pc)) |
+|---|---|---|
+| Server size | 1 vCPU, 1.5-2 GB RAM | anything with 1 GB RAM (Oracle Always Free, Google `e2-micro`) |
+| Cost | roughly $4-6 / month | $0 on an always-free tier |
+| Where you look at the data | dashboard via SSH tunnel | dashboard on your own PC after `pull-logs` |
+| What lives on the server | logs + database + reports | only the raw logs |
+
+Option B follows steps 1-4 and 6-7 below, then section 13 instead of steps 5 and 8.
+
 ## 1. First login and an admin user
 
 **(laptop)** Log in with the credentials/key your provider gave you:
@@ -247,3 +258,61 @@ hit or unexplained process). It is disposable by design.
   that were cached without GeoIP data are re-enriched automatically once a database is present.
 * **Dashboard "No database"** - the engine has not completed its first cycle yet
   (`docker compose logs engine`).
+
+## 13. Free-tier option: sensors on the server, analysis on your PC
+
+On a free 1 GB server, run only the sensors and do the analysis on your own computer. This is
+also the safest layout: the internet-facing machine holds nothing but raw logs.
+
+**Pick an always-free server.** Two options that currently stay at $0 (free tiers change - check
+the provider's current terms):
+
+* **Oracle Cloud "Always Free"** - an Ampere (ARM) or AMD micro VM. CI builds and tests the sensor
+  image for ARM64. Popular regions are sometimes "out of capacity"; retry or pick another region.
+* **Google Cloud free tier** - one `e2-micro` VM in an eligible US region.
+
+Both ask for a card to verify your identity. Only choose shapes marked *Always Free* / *Free tier
+eligible*, and create a **budget alert of $1** so you would hear about any charge before it
+happens. Also check the provider's acceptable-use policy for honeypots (see the warning at the top).
+
+**Open the ports in the cloud firewall as well.** Cloud providers filter traffic before it reaches
+the VM: allow inbound TCP 22, 80, 23 and your admin port (49222) in the Oracle *security list* /
+Google *VPC firewall rules*. Oracle's Ubuntu images also ship with their own restrictive `iptables`
+rules; if a port stays unreachable after setup, check `sudo iptables -L INPUT -n --line-numbers`.
+
+**On the server** - follow steps 1-4 (admin user, clone, hardening, Docker), then:
+
+```bash
+cd /opt/honeyintel
+docker compose -f docker-compose.sensors.yml up -d --build      # sensors only
+docker compose -f docker-compose.sensors.yml ps                 # wait for "healthy"
+```
+
+Then step 6 (egress block) and the maintenance timer from step 9 - both work unchanged. Finally,
+let your admin user download the logs - and nothing else - without a password:
+
+```bash
+sudo ADMIN_USER=alice ./deploy/scripts/setup-log-export.sh
+```
+
+This installs a root-owned `/usr/local/sbin/honeyintel-export-logs` plus a sudoers rule allowing
+exactly that command (validated with `visudo` first; the argument is strictly checked).
+
+**On your PC** - add the SSH alias from step 3 to `~/.ssh/config` (the `LocalForward` line is not
+needed), install honeyintel once (`.\scripts\demo.ps1` or `pip install -e ".[all]"`), then:
+
+```powershell
+.\scripts\pull-logs.ps1 -Dashboard        # Windows
+```
+
+```bash
+./scripts/pull-logs.sh --dashboard        # macOS / Linux
+```
+
+Each run downloads only the log files that changed since the last pull, then runs `ingest`,
+`detect` and a 7-day report into `data\vps\` and opens the dashboard on <http://localhost:8501>.
+Re-running is always safe: ingestion is idempotent. Use `-Full` / `--full` to re-download
+everything. Put the optional GeoLite2 `.mmdb` files in `data\vps\geoip\` on your PC.
+
+To pull automatically, schedule the script (Windows Task Scheduler, or cron on macOS/Linux) without
+`-Dashboard` - it is safe to run with its output redirected to a log file.

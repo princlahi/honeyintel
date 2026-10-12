@@ -22,7 +22,7 @@ test:  ## run the test suite with the 80% coverage gate
 lint:  ## ruff lint + format check + shellcheck + hadolint
 	$(BIN)/ruff check src tests
 	$(BIN)/ruff format --check src tests
-	$(BIN)/shellcheck deploy/scripts/*.sh scripts/demo.sh
+	$(BIN)/shellcheck deploy/scripts/*.sh scripts/*.sh
 	$(BIN)/hadolint docker/Dockerfile.sensors docker/Dockerfile.analysis
 
 lock:  ## regenerate the hash-locked requirements used by the Docker images (after changing pins)

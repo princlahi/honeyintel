@@ -105,7 +105,10 @@ curl http://127.0.0.1:8080/.env
 telnet 127.0.0.1 2323
 ```
 
-For a real deployment on a VPS follow [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md).
+For a real deployment on a VPS follow [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md). On a **free-tier**
+server (1 GB RAM) run only the sensors there (`docker-compose.sensors.yml`) and analyse on your own PC:
+`.\scripts\pull-logs.ps1 -Dashboard` downloads new logs over SSH and runs ingest, detect, a report and
+the dashboard locally (section 13 of the guide).
 
 ## Install
 
@@ -263,8 +266,9 @@ src/honeyintel/
   dashboard/  app.py (Streamlit UI)  data.py (tested data layer)
   cli.py config.py schema.py evaluate.py
 tests/        174 tests: safety, live sensors over loopback, ingest edge cases, rules, ML, exports, CLI, dashboard
-docker/  docker-compose.yml  requirements/ (hash-locked image dependencies)  docs/ (sample report)
-deploy/  (guide, hardening, egress block, maintenance, systemd, logrotate)
+docker/  docker-compose.yml  docker-compose.sensors.yml (free tier)  requirements/ (hash-locked deps)  docs/
+scripts/ demo.sh/.ps1 (local demo)  pull-logs.sh/.ps1 (download + analyse logs from a sensors-only server)
+deploy/  (guide, hardening, egress block, log export, maintenance, systemd, logrotate)
 ```
 
 ## Testing

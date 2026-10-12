@@ -32,7 +32,8 @@ volume_path() { docker volume inspect -f '{{ .Mountpoint }}' "${PROJECT}_$1"; }
 command -v sqlite3 >/dev/null || { echo "install sqlite3 (apt-get install sqlite3)" >&2; exit 1; }
 
 logs="$(volume_path honey-logs)"
-db_dir="$(volume_path honey-db)"
+# sensors-only servers (docker-compose.sensors.yml) have no database volume
+db_dir="$(volume_path honey-db 2>/dev/null || true)"
 
 # --- compress and prune --------------------------------------------------------
 compressed=$(find "$logs" -maxdepth 1 -name 'events-*.jsonl' -mmin +1440 -print -exec gzip -9 {} \; | wc -l)
@@ -46,7 +47,7 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-if [[ -f "$db_dir/honeyintel.db" ]]; then
+if [[ -n "$db_dir" && -f "$db_dir/honeyintel.db" ]]; then
   sqlite3 "$db_dir/honeyintel.db" ".backup '$work/honeyintel.db'"   # consistent online copy (WAL-safe)
 fi
 tar -C "$logs" -czf "$work/logs.tar.gz" --exclude 'events.jsonl' .
