@@ -170,3 +170,10 @@ def test_lexer_helpers() -> None:
         ("0", "<", "in"),
     ]
     assert tokenize("unbalanced 'quote") == ["unbalanced", "'quote"]
+
+
+def test_wget_to_stdout_creates_no_file(sh: FakeShell) -> None:
+    """Regression: `wget -O-` / `-qO-` streams to stdout, so no file may appear in the fake fs."""
+    res = sh.execute("cd /tmp; wget -qO- http://example.com/page.html; wget -O - http://example.com/b.txt")
+    assert res.urls == ["http://example.com/page.html", "http://example.com/b.txt"]
+    assert "/tmp/page.html" not in sh.fs.files and "/tmp/b.txt" not in sh.fs.files

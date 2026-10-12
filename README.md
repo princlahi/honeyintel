@@ -1,6 +1,6 @@
 # honeyintel - Honeypot Threat Intelligence Platform
 
-[![CI](https://github.com/your-user/honeyintel/actions/workflows/ci.yml/badge.svg)](https://github.com/your-user/honeyintel/actions/workflows/ci.yml)
+[![CI](https://github.com/princlahi/honeyintel/actions/workflows/ci.yml/badge.svg)](https://github.com/princlahi/honeyintel/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -91,7 +91,7 @@ flowchart LR
 ## Quick start (local, nothing exposed)
 
 ```bash
-git clone https://github.com/your-user/honeyintel.git && cd honeyintel
+git clone https://github.com/princlahi/honeyintel.git && cd honeyintel
 ./scripts/demo.sh            # Windows: .\scripts\demo.ps1     (or: make demo)
 ```
 

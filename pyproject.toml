@@ -59,7 +59,7 @@ dev = [
 honeyintel = "honeyintel.cli:main"
 
 [project.urls]
-Documentation = "https://github.com/your-user/honeyintel#readme"
+Documentation = "https://github.com/princlahi/honeyintel#readme"
 
 [tool.setuptools.packages.find]
 where = ["src"]

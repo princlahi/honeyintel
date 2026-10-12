@@ -323,3 +323,22 @@ def test_dashboard_display_formatters(loaded) -> None:  # type: ignore[no-untype
     assert top["IP"].str.endswith(".x").all() and top["Anomaly score"].is_monotonic_decreasing
     assert "-1" not in set(top["Campaign"].astype(str))
     assert dd.anomaly_table(pd.DataFrame(), pd.DataFrame()).empty
+
+
+def test_report_with_events_but_no_findings(tmp_path: Path) -> None:
+    """Regression: a period with activity but zero findings must still render (pipeline auto-report)."""
+    from honeyintel.engine.db import make_engine
+    from honeyintel.engine.detect import run_detection
+    from honeyintel.engine.ingest import ingest_logs
+    from tests.conftest import BASE, Builder, make_cfg, write_jsonl
+
+    cfg = make_cfg(tmp_path)
+    b = Builder()
+    b.logins("192.0.2.5", [("root", "123456")], BASE)
+    write_jsonl(cfg.log_dir / "events.jsonl", b.events)
+    engine = make_engine(cfg.db_path)
+    ingest_logs(engine, cfg)
+    assert run_detection(engine, cfg).n_findings == 0
+    paths = generate_report(engine, cfg, out_dir=tmp_path / "r")
+    html = next(p for p in paths if p.suffix == ".html").read_text(encoding="utf-8")
+    assert "192.0.2.5" in html and "No findings in range." in html

@@ -51,7 +51,7 @@ apt-get update && apt-get -y upgrade && apt-get install -y git sqlite3
 ## 2. Get the code
 
 ```bash
-git clone https://github.com/your-user/honeyintel.git /opt/honeyintel
+git clone https://github.com/princlahi/honeyintel.git /opt/honeyintel
 chmod +x /opt/honeyintel/deploy/scripts/*.sh
 ```
 

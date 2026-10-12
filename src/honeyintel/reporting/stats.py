@@ -244,7 +244,8 @@ def notable_attackers(
     if g.empty:
         return pd.DataFrame()
     if f.empty:
-        g = g.assign(score=0, n_findings=0, max_severity="", techniques="", titles="")
+        # same columns as the normal path: report templates require every one of them
+        g = g.assign(score=0, n_findings=0, max_severity="", techniques="", titles="", campaign="n/a")
         return g.head(n)
     rows = []
     for _, row in f.iterrows():

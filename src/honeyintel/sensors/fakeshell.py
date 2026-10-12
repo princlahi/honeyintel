@@ -1595,7 +1595,7 @@ class FakeShell:
         log: list[str] = []
         for url in urls:
             to_stdout = output_doc == "-"
-            name, size = self._fake_download(url, None if to_stdout else output_doc, run)
+            name, size = self._fake_download(url, "-" if to_stdout else output_doc, run)
             host = re.sub(r"^[a-z]+://", "", url).split("/", 1)[0]
             now = self._now()
             if not quiet:
