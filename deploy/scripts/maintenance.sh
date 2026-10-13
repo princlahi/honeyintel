@@ -7,6 +7,7 @@
 #      re-reading them is harmless because ingest is idempotent on event_id)
 #      and deletes archives older than RETENTION_DAYS;
 #   3. Docker's own container logs are capped by the json-file driver options.
+# Captured payload blobs (gzip, never executed) are deleted after PAYLOAD_RETENTION_DAYS.
 #
 # Backups: a tar.gz of the compressed logs + an online SQLite backup of the
 # database, kept for BACKUP_KEEP_DAYS, optionally copied off-host with rsync.
@@ -16,6 +17,10 @@
 # Environment (defaults in brackets):
 #   COMPOSE_PROJECT [honeyintel]   RETENTION_DAYS [90]   BACKUP_DIR [/var/backups/honeyintel]
 #   BACKUP_KEEP_DAYS [14]          BACKUP_REMOTE [unset, e.g. backup@host:/srv/honeyintel/]
+#   PAYLOAD_RETENTION_DAYS [= RETENTION_DAYS]
+#
+# Each backup archives all compressed logs, so on a sensors-only server whose logs are pulled
+# elsewhere (scripts/pull-logs.*) keep BACKUP_KEEP_DAYS small - see deploy/DEPLOYMENT.md.
 
 set -euo pipefail
 
@@ -24,6 +29,7 @@ RETENTION_DAYS="${RETENTION_DAYS:-90}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/honeyintel}"
 BACKUP_KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 BACKUP_REMOTE="${BACKUP_REMOTE:-}"
+PAYLOAD_RETENTION_DAYS="${PAYLOAD_RETENTION_DAYS:-$RETENTION_DAYS}"
 
 log() { echo "$(date -u +%FT%TZ) $*"; }
 volume_path() { docker volume inspect -f '{{ .Mountpoint }}' "${PROJECT}_$1"; }
@@ -39,6 +45,12 @@ db_dir="$(volume_path honey-db 2>/dev/null || true)"
 compressed=$(find "$logs" -maxdepth 1 -name 'events-*.jsonl' -mmin +1440 -print -exec gzip -9 {} \; | wc -l)
 pruned=$(find "$logs" -maxdepth 1 -name 'events-*.jsonl.gz' -mtime +"$RETENTION_DAYS" -print -delete | wc -l)
 log "compressed=$compressed pruned=$pruned (retention ${RETENTION_DAYS}d)"
+
+payloads="$(volume_path honey-payloads 2>/dev/null || true)"
+if [[ -n "$payloads" ]]; then
+  payloads_pruned=$(find "$payloads" -type f -name '*.gz' -mtime +"$PAYLOAD_RETENTION_DAYS" -print -delete | wc -l)
+  log "payload blobs pruned=$payloads_pruned (retention ${PAYLOAD_RETENTION_DAYS}d)"
+fi
 
 # --- backup ----------------------------------------------------------------------
 umask 077

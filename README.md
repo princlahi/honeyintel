@@ -9,6 +9,11 @@ analysis engine that turns it into **explained findings mapped to MITRE ATT&CK**
 **campaigns**, **STIX 2.1 / CSV indicators**, a **Streamlit dashboard** and **self-contained HTML /
 Markdown threat reports**.
 
+![honeyintel dashboard showing the first 11 hours of a live deployment (IP addresses pseudonymised)](docs/img/dashboard-overview.png)
+
+<sub>Live data from the first 11 hours online - 114,934 events from 120 IPs in 34 countries. IP addresses
+are replaced by keyed pseudonyms. More in [Findings from a real deployment](#findings-from-a-real-deployment).</sub>
+
 > [!WARNING]
 > Passive and defensive only. The sensors **never execute anything**, never download or run
 > payloads, never connect out and never touch attackers back. Deploy only on infrastructure you
@@ -265,7 +270,7 @@ src/honeyintel/
   reporting/  report.py stats.py anonymize.py charts.py templates/
   dashboard/  app.py (Streamlit UI)  data.py (tested data layer)  theme.py (design tokens)  charts.py
   cli.py config.py schema.py evaluate.py
-tests/        201 tests: safety, live sensors over loopback, ingest edge cases, rules, ML, exports, CLI, dashboard
+tests/        203 tests: safety, live sensors over loopback, ingest edge cases, rules, ML, exports, CLI, dashboard
 docker/  docker-compose.yml  docker-compose.sensors.yml (free tier)  requirements/ (hash-locked deps)  docs/
 scripts/ demo.sh/.ps1 (local demo)  pull-logs.sh/.ps1 (download + analyse logs from a sensors-only server)
 deploy/  (guide, hardening, egress block, log export, maintenance, systemd, logrotate)
@@ -274,7 +279,7 @@ deploy/  (guide, hardening, egress block, log export, maintenance, systemd, logr
 ## Testing
 
 ```bash
-make test        # pytest with an 80% coverage gate (currently ~87%)
+make test        # pytest with an 80% coverage gate (currently ~88%)
 make lint        # ruff check + ruff format --check + shellcheck + hadolint
 make lock        # regenerate the hash-locked image requirements after changing pins
 ```
@@ -289,28 +294,62 @@ hadolint and a Docker build with a hardened smoke run; Dependabot proposes weekl
 
 ## Findings from a real deployment
 
-> Template - replace with your own results after a few weeks online. Anonymise before publishing
-> (`honeyintel report --anonymize`, `honeyintel iocs --anonymize`) and never publish raw
-> credentials.
+The first 11 hours online: 13 Oct 2026, 00:59 - 12:22 UTC. One AWS EC2 `t3.micro` in eu-north-1
+ran only the sensors ([free-tier layout](deploy/DEPLOYMENT.md#13-free-tier-option-sensors-on-the-server-analysis-on-your-pc));
+logs were pulled to a separate PC every 3 hours and analysed there. Screenshots replace every IP
+address with a keyed pseudonym, and no credentials or payload URLs are published.
 
 | | |
 |---|---|
-| Deployment | `<provider>`, `<region>`, `<start date>` - `<end date>` (`<N>` days) |
+| Deployment | AWS EC2 `t3.micro`, eu-north-1, sensors only, 11.4 hours |
 | Sensors | SSH :22, HTTP :80, Telnet :23 |
-| Events / unique IPs / countries | `<events>` / `<ips>` / `<countries>` |
-| Time to first attack after going live | `<minutes>` |
-| Fake-shell logins / commands | `<logins>` / `<commands>` |
+| Events / unique IPs / countries | 114,934 / 120 / 34 |
+| Time to first attack | **21 seconds** after the sensors started (a Telnet bot) |
+| Fake-shell logins / commands | 3,979 / 71,665 (none executed) |
+| Outbound connections attempted from the sensor container | 0 |
 
 **Top observations**
 
-1. `<e.g. N% of SSH traffic was password guessing against root from Go-based tooling (HASSH ... shared by N IPs).>`
-2. `<e.g. the honeytoken from /.env was replayed against SSH after N hours from a different ASN.>`
-3. `<e.g. most-probed CVEs: ...; Log4Shell probes still arrive daily.>`
-4. `<e.g. post-login behaviour: N% ran the same discovery script; N tried to add SSH keys; N deployed miners.>`
+1. **Telnet IoT botnets dominate.** 99.6% of all events arrived on Telnet. 26 IPs ran the
+   Mirai-family `busybox` check right after "logging in", and 4 more worked through Mirai's
+   hard-coded IoT default-password list. `root` (3,802 attempts) and `admin` (747) were by far
+   the most tried usernames.
+2. **A few bots make most of the noise.** The 3 busiest IPs produced 87% of all events. The
+   Isolation Forest flagged 6 IPs, all persistent bots active for hours instead of the usual
+   seconds - one reconnected 4,549 times in under five hours.
+3. **Download-and-execute after login.** 13 IPs tried to fetch and run a payload from the fake
+   shell (T1105). The URLs were recorded and never fetched. One bot tried to flush the
+   firewall first (T1562.004).
+4. **Web exploitation is opportunistic and old.** Probes matched CVE-2015-2051 (D-Link HNAP),
+   CVE-2017-9841 (PHPUnit `eval-stdin.php`), CVE-2018-20062 (ThinkPHP) and CVE-2021-41773
+   (Apache path traversal), alongside command injection and `/.env` secret probing. ZGrab,
+   Censys and internet-measurement.com scanners were labelled as research traffic.
+5. **Rented servers and home routers.** 21% of the IPs belong to hosting and cloud providers
+   (Google Cloud and Microsoft are the largest). Most others sit in ISP ranges such as Korea
+   Telecom and Chinanet, consistent with infected routers and cameras.
 
-**ATT&CK coverage** - paste the coverage table from the report. **Campaigns** - describe the
-largest 3 clusters. **Anomalies** - what did the Isolation Forest surface that rules missed?
-**Lessons for defenders** - the report's recommendations, in your own words.
+**ATT&CK coverage and campaigns.** 10 techniques across 7 tactics. The most widespread were
+botnet infrastructure (T1584.005, 29 IPs), IP-block scanning (T1595.001, 17 IPs), ingress tool
+transfer (T1105, 13 IPs) and password guessing (T1110.001, 8 IPs). HDBSCAN found 14 campaigns;
+the largest groups were bots running scripted shell commands after login (16 IPs), slower
+human-paced shell sessions (8), port/banner scanners (7) and malware droppers (7). The
+honeytoken was not replayed in this window.
+
+<p>
+<img src="docs/img/dashboard-attack-matrix.png" width="49%" alt="ATT&CK coverage matrix from the live deployment">
+<img src="docs/img/dashboard-campaigns.png" width="49%" alt="Behavioural campaign map from the live deployment">
+</p>
+
+![Findings table from the live deployment, highest severity first (IP addresses pseudonymised)](docs/img/dashboard-findings.png)
+
+**Lessons for defenders**
+
+* Never expose Telnet, and change default credentials on every IoT device - almost all of this
+  traffic is automated guessing of factory passwords.
+* Block outbound connections from devices and servers that do not need them: every
+  download-and-execute attempt here depended on fetching a second stage.
+* Patch or retire old web stacks. Scanners still probe for vulnerabilities from 2015 to 2021
+  within hours of a new IP appearing.
 
 ## Limitations
 

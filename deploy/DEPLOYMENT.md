@@ -215,6 +215,8 @@ Rotation happens in three layers:
 2. a daily timer gzips rotated files and deletes archives older than 90 days;
 3. Docker's own container logs are capped at 3 x 10 MB per container.
 
+Captured payload blobs are deleted after `PAYLOAD_RETENTION_DAYS` (default: the log retention).
+
 Backups: the same daily job writes `/var/backups/honeyintel/honeyintel-<timestamp>.tar.gz`
 (compressed logs + an online, WAL-safe SQLite backup) and keeps 14 days. Set `BACKUP_REMOTE` in
 the unit to also copy each backup off-host with `rsync`.
@@ -320,8 +322,17 @@ docker compose -f docker-compose.sensors.yml up -d --build      # sensors only
 docker compose -f docker-compose.sensors.yml ps                 # wait for "healthy"
 ```
 
-Then step 6 (egress block) and the maintenance timer from step 9 - both work unchanged. Finally,
-let your admin user download the logs - and nothing else - without a password:
+Then step 6 (egress block) and the maintenance timer from step 9 - both work unchanged. Every
+on-server backup archives *all* compressed logs, and here your PC's pulls are the real backup, so
+keep only a few days of them - otherwise 14 growing copies can fill a small disk within months:
+
+```bash
+sudo mkdir -p /etc/systemd/system/honeyintel-maintenance.service.d
+printf '[Service]\nEnvironment=BACKUP_KEEP_DAYS=3\n' | sudo tee /etc/systemd/system/honeyintel-maintenance.service.d/override.conf
+sudo systemctl daemon-reload
+```
+
+Finally, let your admin user download the logs - and nothing else - without a password:
 
 ```bash
 sudo ADMIN_USER=alice ./deploy/scripts/setup-log-export.sh
@@ -344,7 +355,9 @@ needed), install honeyintel once (`.\scripts\demo.ps1` or `pip install -e ".[all
 Each run downloads only the log files that changed since the last pull, then runs `ingest`,
 `detect` and a 7-day report into `data\vps\` and opens the dashboard on <http://localhost:8501>.
 Re-running is always safe: ingestion is idempotent. Use `-Full` / `--full` to re-download
-everything. Put the optional GeoLite2 or DB-IP Lite `.mmdb` files in `data\vps\geoip\` on your PC.
+everything. Put the optional GeoLite2 or DB-IP Lite `.mmdb` files in `data\vps\geoip\` on your PC;
+a DB-IP Lite setup is refreshed automatically when DB-IP publishes a new month (skip with
+`-NoGeoUpdate` / `--no-geo-update`).
 
 To pull automatically, schedule the script (Windows Task Scheduler, or cron on macOS/Linux) without
 `-Dashboard` - it is safe to run with its output redirected to a log file.
