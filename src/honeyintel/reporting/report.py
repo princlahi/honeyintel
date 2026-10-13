@@ -312,6 +312,7 @@ def build_report_data(
         "agents": _records(agents),
         "ports": _records(ports, 12),
         "countries": _records(countries, n),
+        "geo_credits": stats.geo_credits(engine),
         "asns": _records(asns, n),
         "notable": _records(notable),
         "clusters": clusters,

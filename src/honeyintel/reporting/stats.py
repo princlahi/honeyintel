@@ -16,6 +16,7 @@ from sqlalchemy.engine import Engine
 
 from honeyintel.engine.attack import tactic_rank
 from honeyintel.engine.db import ts_param
+from honeyintel.engine.enrich import geo_attribution
 
 
 def _range(start: datetime | None, end: datetime | None, col: str = "ts") -> tuple[str, dict[str, Any]]:
@@ -157,6 +158,12 @@ def geo(engine: Engine, start: datetime | None = None, end: datetime | None = No
             WHERE {where} GROUP BY e.src_ip ORDER BY events DESC""",
         params,
     )
+
+
+def geo_credits(engine: Engine) -> list[str]:
+    """Licence credit lines for the GeoIP databases that supplied any of the stored enrichment."""
+    sources = _df(engine, "SELECT DISTINCT source FROM ip_info")
+    return geo_attribution(sources["source"].tolist()) if not sources.empty else []
 
 
 def country_counts(geo_df: pd.DataFrame) -> pd.DataFrame:

@@ -28,7 +28,7 @@ engine:
   db_path: db/honeyintel.db
   quarantine_dir: db/quarantine
   enrichment:
-    geoip_dir: geoip                  # mount GeoLite2-City.mmdb / GeoLite2-ASN.mmdb here
+    geoip_dir: geoip                  # mount GeoLite2 or DB-IP Lite .mmdb files here
     rdns_enabled: false               # engine container has no network anyway
 
 reporting:

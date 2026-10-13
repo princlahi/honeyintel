@@ -368,6 +368,51 @@ def test_context_helpers(full_ctx: DetectionContext) -> None:
     assert (full_ctx.auth["auth_method"] != "publickey").all()
 
 
+def test_geoip_database_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import maxminddb
+
+    from honeyintel.engine.enrich import GEO_CREDITS, MaxMindProvider, geo_attribution
+
+    opened: list[str] = []
+
+    class FakeDB:
+        def __init__(self, path: str) -> None:
+            opened.append(Path(path).name)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(maxminddb, "open_database", FakeDB)
+    assert not MaxMindProvider(tmp_path / "missing").available
+    for name in ("dbip-city-lite-2026-09.mmdb", "dbip-city-lite-2026-10.mmdb", "dbip-asn-lite-2026-10.mmdb"):
+        (tmp_path / name).write_bytes(b"")
+    provider = MaxMindProvider(tmp_path)
+    assert opened == ["dbip-city-lite-2026-10.mmdb", "dbip-asn-lite-2026-10.mmdb"]  # newest month wins
+    assert provider.available and provider.source == "dbip"
+    (tmp_path / "GeoLite2-City.mmdb").write_bytes(b"")
+    opened.clear()
+    assert MaxMindProvider(tmp_path).source == "maxmind+dbip"  # GeoLite2 preferred, DB-IP still supplies ASN
+    assert opened == ["GeoLite2-City.mmdb", "dbip-asn-lite-2026-10.mmdb"]
+    assert geo_attribution(["dbip+static", None, "none"]) == [GEO_CREDITS["dbip"]]
+    assert geo_attribution(["static", "dbip", "maxmind+rdns"]) == [GEO_CREDITS["maxmind"], GEO_CREDITS["dbip"]]
+
+
+def test_geo_credits_reach_report(loaded, cfg) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import text
+
+    from honeyintel.engine.enrich import GEO_CREDITS
+    from honeyintel.reporting import stats
+    from honeyintel.reporting.report import build_report_data, render
+
+    engine, _ = loaded
+    assert stats.geo_credits(engine) == []  # fixture data comes from the static demo file only
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE ip_info SET source = 'dbip' WHERE ip = (SELECT MIN(ip) FROM ip_info)"))
+    assert stats.geo_credits(engine) == [GEO_CREDITS["dbip"]]
+    data = build_report_data(engine, cfg, None, None)
+    assert "IP geolocation by DB-IP" in render(data, "html") and "IP geolocation by DB-IP" in render(data, "md")
+
+
 def test_enrich_all_retries_empty_rows_once_geoip_exists(loaded, cfg, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
     from honeyintel.engine.enrich import MaxMindProvider, enrich_all
 

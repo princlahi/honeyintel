@@ -118,7 +118,8 @@ NAT can merge different actors behind one IP, and very slow attackers are split 
 sessions - which is why credential rules aggregate per IP over the analysed window, not per session.
 
 ### Enrichment
-Offline MaxMind GeoLite2 (`maxminddb`, no web API), an optional static JSON override, and a list of
+Offline `.mmdb` databases - MaxMind GeoLite2 or the account-free DB-IP Lite, read with `maxminddb`,
+no web API - an optional static JSON override, and a list of
 cloud/hosting ASNs plus name keywords for "rented infrastructure" tagging. Each provider is
 optional and failure-tolerant. **Reverse DNS is off by default**: a PTR query for an attacker's IP
 can be answered by a DNS server the attacker controls, telling them they were looked up. The

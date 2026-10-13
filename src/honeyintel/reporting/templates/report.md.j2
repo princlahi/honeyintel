@@ -157,7 +157,9 @@ _No techniques observed._
 ## Methodology and limitations
 
 Data comes from low-interaction honeypot sensors that only emulate SSH, Telnet and a web application. No real commands are executed and no payloads are downloaded, so post-login behaviour is limited to what attackers attempt before noticing the emulation. Many attacking IPs are compromised or rented machines; attribution is not possible from this data. Detection thresholds were tuned on synthetic data, so real-world precision and recall will differ. GeoIP data is approximate.
-{% if not anonymized %}
+{% for line in geo_credits %}
+_{{ line }}_
+{% endfor %}{% if not anonymized %}
 
 **This report contains raw IP addresses and credentials. Treat it as confidential; regenerate with `--anonymize` before sharing.**
 {% endif %}

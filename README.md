@@ -64,7 +64,7 @@ flowchart LR
         ING["Ingest<br/>stream, batch, idempotent,<br/>quarantine, Cowrie mapper"]
         DB[("SQLite (WAL)")]
         SES["Session reconstruction"]
-        ENR["Enrichment<br/>GeoLite2 / ASN / hosting tags"]
+        ENR["Enrichment<br/>GeoLite2 or DB-IP / ASN / hosting tags"]
         RUL["18 rules -> ATT&CK"]
         ML["Isolation Forest + HDBSCAN"]
         IOC["Indicators<br/>CSV / STIX 2.1"]

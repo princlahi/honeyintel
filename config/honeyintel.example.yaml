@@ -90,7 +90,7 @@ engine:
   lock_base_delay_s: 0.25
 
   enrichment:
-    geoip_dir: geoip                # GeoLite2-City.mmdb (or -Country) + GeoLite2-ASN.mmdb
+    geoip_dir: geoip                # GeoLite2-City/-ASN.mmdb or dbip-city-lite/dbip-asn-lite-*.mmdb
     static_geo_file: null           # optional JSON {ip: {country_code, asn, as_org, ...}}
     rdns_enabled: false             # PTR lookups can alert the attacker; opt in deliberately
     rdns_timeout_s: 2.0

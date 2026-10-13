@@ -1,10 +1,12 @@
-"""IP enrichment: GeoIP / ASN (offline MaxMind GeoLite2), reverse DNS, hosting tags.
+"""IP enrichment: GeoIP / ASN (offline MaxMind GeoLite2 or DB-IP Lite), reverse DNS, hosting tags.
 
 Providers are tried in order and every one is optional:
 
-1. **MaxMind GeoLite2** ``.mmdb`` files in ``engine.enrichment.geoip_dir``
-   (``GeoLite2-City.mmdb`` or ``GeoLite2-Country.mmdb`` and ``GeoLite2-ASN.mmdb``).
-   Read with :mod:`maxminddb` - fully offline, no API calls.
+1. **GeoIP databases** (``.mmdb``) in ``engine.enrichment.geoip_dir``: MaxMind GeoLite2
+   (``GeoLite2-City.mmdb`` or ``GeoLite2-Country.mmdb`` and ``GeoLite2-ASN.mmdb``, free account
+   needed) or DB-IP Lite (``dbip-city-lite-YYYY-MM.mmdb`` and ``dbip-asn-lite-YYYY-MM.mmdb``, no
+   account; the newest month wins). GeoLite2 is preferred when both are present. Read with
+   :mod:`maxminddb` - fully offline, no API calls.
 2. **Static JSON** (``engine.enrichment.static_geo_file``): ``{ip: {...}}``;
    used by demo mode (synthetic geo data) and for manual overrides.
 3. Nothing: fields stay empty and everything else keeps working.
@@ -20,6 +22,7 @@ import concurrent.futures
 import ipaddress
 import json
 import socket
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -105,36 +108,66 @@ def classify_hosting(asn: int | None, org: str | None) -> tuple[bool, str | None
     return False, None
 
 
+# (file name or glob, vendor) in order of preference. DB-IP publishes one file per month
+# (dbip-city-lite-2026-10.mmdb); sorting newest first picks the latest that opens.
+_CITY_DBS = (
+    ("GeoLite2-City.mmdb", "maxmind"),
+    ("GeoLite2-Country.mmdb", "maxmind"),
+    ("dbip-city-lite*.mmdb", "dbip"),
+    ("dbip-country-lite*.mmdb", "dbip"),
+)
+_ASN_DBS = (("GeoLite2-ASN.mmdb", "maxmind"), ("dbip-asn-lite*.mmdb", "dbip"))
+
+# Credit lines the data licences require wherever the data is shown.
+GEO_CREDITS = {
+    "maxmind": "This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com",
+    "dbip": "IP geolocation by DB-IP (https://db-ip.com), licensed under CC BY 4.0",
+}
+
+
+def geo_attribution(sources: Iterable[str | None]) -> list[str]:
+    """Credit lines for the GeoIP vendors named in ``ip_info.source`` values (e.g. ``"dbip+static"``)."""
+    used = {part for source in sources if source for part in source.split("+")}
+    return [line for vendor, line in GEO_CREDITS.items() if vendor in used]
+
+
 class MaxMindProvider:
-    """Offline GeoLite2 lookups; silently disabled if databases or library are missing."""
+    """Offline ``.mmdb`` lookups (GeoLite2 or DB-IP Lite); silently disabled if databases or library are missing."""
 
     def __init__(self, directory: Path) -> None:
         self.city = self.asn = None
+        self.vendors: list[str] = []
         try:
             import maxminddb
         except ImportError:  # pragma: no cover - maxminddb is an engine dependency
             log.info("maxminddb not installed; GeoIP disabled")
             return
-        for name in ("GeoLite2-City.mmdb", "GeoLite2-Country.mmdb"):
-            path = directory / name
-            if path.is_file():
-                try:
-                    self.city = maxminddb.open_database(str(path))
-                    break
-                except (OSError, ValueError) as exc:
-                    log.warning("cannot open GeoIP database", extra={"file": str(path), "error": str(exc)})
-        asn_path = directory / "GeoLite2-ASN.mmdb"
-        if asn_path.is_file():
-            try:
-                self.asn = maxminddb.open_database(str(asn_path))
-            except (OSError, ValueError) as exc:
-                log.warning("cannot open ASN database", extra={"file": str(asn_path), "error": str(exc)})
+        self.city = self._open_first(maxminddb, directory, _CITY_DBS, "GeoIP")
+        self.asn = self._open_first(maxminddb, directory, _ASN_DBS, "ASN")
         if self.city is None and self.asn is None:
-            log.info("no GeoLite2 databases found; continuing without GeoIP", extra={"dir": str(directory)})
+            log.info("no GeoIP databases found; continuing without GeoIP", extra={"dir": str(directory)})
+
+    def _open_first(self, maxminddb: Any, directory: Path, candidates: tuple[tuple[str, str], ...], what: str) -> Any:
+        for pattern, vendor in candidates:
+            for path in sorted(directory.glob(pattern), reverse=True):
+                try:
+                    db = maxminddb.open_database(str(path))
+                except (OSError, ValueError) as exc:
+                    log.warning(f"cannot open {what} database", extra={"file": str(path), "error": str(exc)})
+                    continue
+                if vendor not in self.vendors:
+                    self.vendors.append(vendor)
+                return db
+        return None
 
     @property
     def available(self) -> bool:
         return self.city is not None or self.asn is not None
+
+    @property
+    def source(self) -> str:
+        """Vendor tag stored in ``ip_info.source``: ``maxmind``, ``dbip`` or both."""
+        return "+".join(self.vendors) or "maxmind"
 
     def lookup(self, ip: str) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -217,7 +250,7 @@ class Enricher:
         if self.maxmind.available and addr.is_global:
             data = self.maxmind.lookup(ip)
             if data:
-                sources.append("maxmind")
+                sources.append(self.maxmind.source)
                 for k in self._FIELDS:
                     if k in data:
                         setattr(info, k, data[k])

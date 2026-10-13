@@ -144,6 +144,7 @@ a{color:var(--accent)}
 <div class="callout">
 <p>Data comes from low-interaction honeypot sensors: services that only <em>emulate</em> SSH, Telnet and a web application. No real commands are executed and no payloads are downloaded, so post-login behaviour is limited to what attackers attempt before noticing the emulation, and anything that depends on real command output is under-observed.</p>
 <p>Every connection to a honeypot is unsolicited, but not every source is malicious (research scanners such as Censys are labelled as such). Many attacking IPs are compromised or rented machines, so attribution to a person or organisation is not possible from this data. Detection thresholds were tuned on synthetic data; real-world precision and recall will differ. GeoIP data is approximate.</p>
+{% if geo_credits %}<p class="muted">{{ geo_credits | join(" · ") }}</p>{% endif %}
 {% if anonymized %}<p>IP addresses in this report are anonymised ({{ anonymize_mode }}) and passwords are masked for safe sharing.</p>{% else %}<p><b>This report contains raw IP addresses and credentials. Treat it as confidential; generate it with <code>--anonymize</code> before sharing publicly.</b></p>{% endif %}
 </div>
 </main>

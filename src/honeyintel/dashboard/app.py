@@ -163,9 +163,11 @@ with tabs[0]:
         located = int(geo[["latitude", "longitude"]].notna().all(axis=1).sum()) if not geo.empty else 0
         html(theme.section("Attack sources", f"{located} of {len(geo)} IPs located · bubble area = events"))
         if located == 0:
-            st.info("No coordinates yet. Add the free MaxMind GeoLite2 databases to enable the map.")
+            st.info("No coordinates yet. Add MaxMind GeoLite2 or DB-IP Lite databases to enable the map.")
         else:
             show(charts.geo_map(geo, P, anon), tools=True)
+            for line in stats.geo_credits(engine):
+                st.caption(line)
     with right:
         html(theme.section("Findings by severity", f"{len(findings)} total"))
         show(charts.severity_bars(dd.severity_counts(findings), P))

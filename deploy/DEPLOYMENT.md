@@ -19,7 +19,7 @@ Commands marked **(laptop)** run on your own computer; everything else runs on t
 | OS | Ubuntu 24.04 LTS (22.04 also works) |
 | Account | A **separate** cloud account or project, billing alerts on, no other resources in it |
 | Your laptop | An SSH key pair (`ssh-keygen -t ed25519`) |
-| Optional | A free MaxMind account for the GeoLite2 City + ASN databases |
+| Optional | GeoIP databases: MaxMind GeoLite2 (free account) or DB-IP Lite (no account) |
 
 The finished layout:
 
@@ -141,9 +141,15 @@ Edit `config/docker.yaml`:
 * `sensors.http.honeytoken_password` - optional; leave unset for a random per-deployment value;
 * persona settings under `sensors.shell` if you want a different fake hostname/OS.
 
-Optional GeoIP: download `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb` (MaxMind account, or
-`geoipupdate`) into `/opt/honeyintel/geoip/`. Without them everything still works; maps and ASN
-tables stay empty.
+Optional GeoIP, into `/opt/honeyintel/geoip/` - either of:
+
+* **MaxMind GeoLite2** (free account, or `geoipupdate`): `GeoLite2-City.mmdb` and `GeoLite2-ASN.mmdb`;
+* **DB-IP Lite** (no account, CC BY 4.0): the monthly `dbip-city-lite-YYYY-MM.mmdb.gz` and
+  `dbip-asn-lite-YYYY-MM.mmdb.gz` from <https://db-ip.com/db/lite.php>, unpacked with `gunzip`.
+  The newest month is used automatically.
+
+Without them everything still works; maps and ASN tables stay empty. Reports and the dashboard
+show the credit line each licence requires.
 
 ```bash
 cd /opt/honeyintel
@@ -263,7 +269,7 @@ hit or unexplained process). It is disposable by design.
   `systemctl disable --now ssh.socket && systemctl restart ssh`.
 * **Sensors unhealthy** - `docker compose logs sensors`; most often a permissions problem on a
   volume created by an older image (`docker compose down -v` then `up -d` recreates them).
-* **Empty map** - add the GeoLite2 `.mmdb` files to `./geoip` and wait for the next cycle; IPs
+* **Empty map** - add GeoLite2 or DB-IP Lite `.mmdb` files to `./geoip` and wait for the next cycle; IPs
   that were cached without GeoIP data are re-enriched automatically once a database is present.
 * **Dashboard "No database"** - the engine has not completed its first cycle yet
   (`docker compose logs engine`).
@@ -338,7 +344,7 @@ needed), install honeyintel once (`.\scripts\demo.ps1` or `pip install -e ".[all
 Each run downloads only the log files that changed since the last pull, then runs `ingest`,
 `detect` and a 7-day report into `data\vps\` and opens the dashboard on <http://localhost:8501>.
 Re-running is always safe: ingestion is idempotent. Use `-Full` / `--full` to re-download
-everything. Put the optional GeoLite2 `.mmdb` files in `data\vps\geoip\` on your PC.
+everything. Put the optional GeoLite2 or DB-IP Lite `.mmdb` files in `data\vps\geoip\` on your PC.
 
 To pull automatically, schedule the script (Windows Task Scheduler, or cron on macOS/Linux) without
 `-Dashboard` - it is safe to run with its output redirected to a log file.
