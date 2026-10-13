@@ -66,6 +66,15 @@ git clone https://github.com/princlahi/honeyintel.git /opt/honeyintel
 chmod +x /opt/honeyintel/deploy/scripts/*.sh
 ```
 
+If the repository is private, copy it from your own checkout instead, so the server never needs
+GitHub credentials. **(laptop)**, from the repository folder:
+
+```bash
+git archive --format=tar HEAD | ssh ubuntu@SERVER_IP 'sudo mkdir -p /opt/honeyintel && sudo tar -x -C /opt/honeyintel && sudo chmod 755 /opt/honeyintel/deploy/scripts/*.sh'
+```
+
+Use the same command to update the server later, then rebuild (`docker compose ... up -d --build`).
+
 ## 3. Move the real SSH to a high port, key-only, and set up the firewall
 
 The honeypot needs port 22, so the real `sshd` moves to a high port (49222 here), accepts only
@@ -269,15 +278,32 @@ the provider's current terms):
 
 * **Oracle Cloud "Always Free"** - an Ampere (ARM) or AMD micro VM. CI builds and tests the sensor
   image for ARM64. Popular regions are sometimes "out of capacity"; retry or pick another region.
-* **Google Cloud free tier** - one `e2-micro` VM in an eligible US region.
+* **Google Cloud free tier** - one `e2-micro` VM in an eligible US region. Choose a *Standard*
+  persistent disk (the default "Balanced" disk is not free) and no backup schedule.
+* **AWS Free plan** - a `t3.micro` (*Free tier eligible*) paid from the sign-up credit. The Free
+  plan closes the account instead of charging when the credit or its six months run out. Set the
+  instance's *Credit specification* to **Standard** so CPU bursts cannot use extra credit.
+* **Azure for Students** - no card at all, but the subscription only allows a few regions (listed
+  under *Policy → Assignments → Allowed resource deployment regions*).
 
-Both ask for a card to verify your identity. Only choose shapes marked *Always Free* / *Free tier
-eligible*, and create a **budget alert of $1** so you would hear about any charge before it
-happens. Also check the provider's acceptable-use policy for honeypots (see the warning at the top).
+These ask for a card to verify your identity (except Azure for Students). Only choose shapes
+marked *Always Free* / *Free tier eligible*, and create a **budget alert of $1** so you would hear
+about any charge before it happens. Also check the provider's acceptable-use policy for honeypots
+(see the warning at the top).
+
+On AWS, Google and Oracle Ubuntu images the default login is `ubuntu` with your key and
+passwordless sudo, so you can use it as the admin user (`ADMIN_USER=ubuntu`) instead of creating
+one in step 1. The setup has been tested on Ubuntu 26.04 as well as 24.04. On a 1 GB server, add a
+2 GB swap file before building the sensor image:
+
+```bash
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
 
 **Open the ports in the cloud firewall as well.** Cloud providers filter traffic before it reaches
 the VM: allow inbound TCP 22, 80, 23 and your admin port (49222) in the Oracle *security list* /
-Google *VPC firewall rules*. Oracle's Ubuntu images also ship with their own restrictive `iptables`
+Google *VPC firewall rules* / AWS *security group* / Azure *network security group*. Oracle's Ubuntu images also ship with their own restrictive `iptables`
 rules; if a port stays unreachable after setup, check `sudo iptables -L INPUT -n --line-numbers`.
 
 **On the server** - follow steps 1-4 (admin user, clone, hardening, Docker), then:
