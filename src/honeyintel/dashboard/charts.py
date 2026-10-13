@@ -191,7 +191,7 @@ def campaign_scatter(pts: pd.DataFrame, p: Palette, label: Callable[[str], str])
                 x=sub["x"],
                 y=sub["y"],
                 mode="markers",
-                name=campaign,
+                name=_clip(campaign, 34),  # full name stays in the hover and the campaign list
                 marker={"size": 10, "color": color, "line": {"width": 1, "color": p.surface}},
                 text=[label(ip) for ip in sub["ip"]],
                 customdata=sub["anomaly_score"],
@@ -210,13 +210,24 @@ def campaign_scatter(pts: pd.DataFrame, p: Palette, label: Callable[[str], str])
                 hoverinfo="skip",
             )
         )
-    style(fig, p, 480)
+    # Legend as a 2-column grid under the plot; the figure grows with it so it never scrolls.
+    # Axes have no title: the projection's components have no meaning of their own.
+    rows = -(-len(fig.data) // 2)
+    style(fig, p, 400 + 24 * rows)
     fig.update_layout(
-        legend={"orientation": "h", "x": 0, "xanchor": "left", "y": -0.1, "yanchor": "top"},
+        legend={
+            "orientation": "h",
+            "x": 0,
+            "xanchor": "left",
+            "y": -0.02,
+            "yanchor": "top",
+            "entrywidth": 0.5,
+            "entrywidthmode": "fraction",
+        },
         margin={"l": 8, "r": 8, "t": 8, "b": 8},
     )
-    fig.update_xaxes(title_text="behaviour component 1", showticklabels=False)
-    fig.update_yaxes(title_text="behaviour component 2", showticklabels=False)
+    fig.update_xaxes(showticklabels=False)
+    fig.update_yaxes(showticklabels=False)
     return fig
 
 

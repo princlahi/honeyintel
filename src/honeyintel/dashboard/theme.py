@@ -244,7 +244,7 @@ h1, h2, h3, h4 {{ letter-spacing: -0.01em; }}
 .hi-finding-meta {{ font-size: .78rem; color: {p.muted}; margin: 3px 0 6px; }}
 .hi-finding-text {{ font-size: .87rem; color: {p.text}; line-height: 1.5; overflow-wrap: anywhere; }}
 
-.hi-matrix {{ display:grid; grid-auto-flow: column; grid-auto-columns: minmax(170px, 1fr); gap: 10px; overflow-x: auto;
+.hi-matrix {{ display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px;
   padding-bottom: 6px; }}
 .hi-tactic {{ background: {p.surface}; border: 1px solid {p.border}; border-radius: 8px; padding: 10px; min-width: 0; }}
 .hi-tactic-name {{ font-size: .7rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: {p.muted};
