@@ -35,3 +35,11 @@ status=0
 find . -maxdepth 1 -type f \( -name 'events*.jsonl' -o -name 'events*.jsonl.gz' \) -newermt "@$since" -print0 \
   | tar --null --no-recursion --warning=no-file-changed -czf - -T - || status=$?
 (( status <= 1 )) || exit "$status"
+
+# One health line on stderr (pull-logs prints it), so a filling disk is noticed in time.
+usage="$(df --output=pcent . 2>/dev/null | tail -n 1 | tr -dc '0-9' || true)"
+if [[ -n "$usage" ]]; then
+  note=""
+  (( usage > 85 )) && note=" - WARNING: nearly full, lower the retention (deploy/DEPLOYMENT.md)"
+  echo "server disk: ${usage}% used${note}" >&2
+fi

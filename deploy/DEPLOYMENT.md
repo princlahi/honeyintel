@@ -322,15 +322,20 @@ docker compose -f docker-compose.sensors.yml up -d --build      # sensors only
 docker compose -f docker-compose.sensors.yml ps                 # wait for "healthy"
 ```
 
-Then step 6 (egress block) and the maintenance timer from step 9 - both work unchanged. Every
-on-server backup archives *all* compressed logs, and here your PC's pulls are the real backup, so
-keep only a few days of them - otherwise 14 growing copies can fill a small disk within months:
+Then step 6 (egress block) and the maintenance timer from step 9 - both work unchanged. Here
+your PC holds the full history, so the server only needs a buffer. The defaults (90 days of logs
+and payloads, 14 backups that each archive *all* logs) are sized for a server that is the only
+copy and can fill a small disk within months. A busy honeypot writes roughly 150-300 MB of raw
+logs and 50-100 MB of payload blobs a day. Keep 30 days and one backup:
 
 ```bash
 sudo mkdir -p /etc/systemd/system/honeyintel-maintenance.service.d
-printf '[Service]\nEnvironment=BACKUP_KEEP_DAYS=3\n' | sudo tee /etc/systemd/system/honeyintel-maintenance.service.d/override.conf
+printf '[Service]\nEnvironment=RETENTION_DAYS=30 PAYLOAD_RETENTION_DAYS=30 BACKUP_KEEP_DAYS=1\n' | sudo tee /etc/systemd/system/honeyintel-maintenance.service.d/override.conf
 sudo systemctl daemon-reload
 ```
+
+Pull at least once within the retention period. Every pull prints the server's disk usage and
+warns above 85%.
 
 Finally, let your admin user download the logs - and nothing else - without a password:
 
