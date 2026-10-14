@@ -27,6 +27,8 @@ param(
     [switch]$NoGeoUpdate
 )
 $ErrorActionPreference = "Stop"
+# Also print the reason as plain output, so it lands in the log when this runs as a scheduled task.
+trap { Write-Host "pull-logs failed: $_"; break }
 Set-Location (Join-Path $PSScriptRoot "..")
 
 function Invoke-Native {

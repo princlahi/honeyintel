@@ -28,5 +28,10 @@ fi
 [[ -d "$logs" ]] || { echo "log directory not found: $logs" >&2; exit 1; }
 
 cd "$logs"
+# The sensors keep appending to events.jsonl while tar reads it. tar then warns "file changed as
+# we read it" and exits 1, although the archive is valid up to the size it recorded; a cut-off
+# last line is left alone by ingest and picked up by the next pull. Only exit codes > 1 are errors.
+status=0
 find . -maxdepth 1 -type f \( -name 'events*.jsonl' -o -name 'events*.jsonl.gz' \) -newermt "@$since" -print0 \
-  | tar --null --no-recursion -czf - -T -
+  | tar --null --no-recursion --warning=no-file-changed -czf - -T - || status=$?
+(( status <= 1 )) || exit "$status"
