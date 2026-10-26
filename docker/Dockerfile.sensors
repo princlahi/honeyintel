@@ -5,7 +5,7 @@
 # runs as an unprivileged user and the compose file adds a read-only root
 # filesystem, no capabilities and no-new-privileges.
 
-FROM python:3.12.15-slim-trixie AS build
+FROM python:3.15.0-slim-trixie AS build
 WORKDIR /src
 COPY requirements/sensors.lock ./requirements.lock
 # Third-party dependencies: exact versions + SHA-256 hashes (supply-chain check).
@@ -14,7 +14,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip wheel --no-cache-dir --no-deps --wheel-dir /wheels .
 
-FROM python:3.12.15-slim-trixie
+FROM python:3.15.0-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HONEYINTEL_CONFIG=/etc/honeyintel/config.yaml
