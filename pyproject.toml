@@ -21,38 +21,38 @@ classifiers = [
 # Core dependencies are deliberately tiny: the internet-facing sensor image
 # installs only `core + [sensors]`, so it never ships pandas/sklearn/streamlit.
 dependencies = [
-  "PyYAML==6.0.3",
-  "typer==0.27.3",
+  "PyYAML==6.0.4",
+  "typer==0.29.3",
 ]
 
 [project.optional-dependencies]
 sensors = [
-  "asyncssh==2.24.1",
+  "asyncssh==2.24.2",
 ]
 engine = [
-  "SQLAlchemy==2.1.4",
-  "numpy==2.5.4",
-  "pandas==3.0.6",
+  "SQLAlchemy==2.1.10",
+  "numpy==2.5.5",
+  "pandas==3.1.2",
   "scikit-learn==1.9.1",
   "Jinja2==3.1.6",
-  "maxminddb==3.2.0",
+  "maxminddb==3.3.0",
 ]
 dashboard = [
   "honeyintel[engine]",
-  "streamlit==1.65.0",
-  "plotly==7.1.0",
+  "streamlit==1.68.0",
+  "plotly==7.2.0",
 ]
 all = [
   "honeyintel[sensors,engine,dashboard]",
 ]
 dev = [
   "honeyintel[all]",
-  "pytest==9.1.1",
+  "pytest==9.2.0",
   "pytest-cov==7.1.0",
-  "ruff==0.17.0",
+  "ruff==0.17.6",
   "shellcheck-py==0.11.0.1",
   "hadolint-py==2.15.1.2",
-  "uv==0.13.0",
+  "uv==0.13.13",
 ]
 
 [project.scripts]
