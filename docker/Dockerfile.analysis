@@ -3,7 +3,7 @@
 # Analysis image used by two services: the engine (ingest -> detect -> report
 # loop, no network at all) and the dashboard (bound to localhost on the host).
 
-FROM python:3.12.15-slim-trixie AS build
+FROM python:3.15.3-slim-trixie AS build
 WORKDIR /src
 COPY requirements/analysis.lock ./requirements.lock
 # Third-party dependencies: exact versions + SHA-256 hashes (supply-chain check).
@@ -12,7 +12,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip wheel --no-cache-dir --no-deps --wheel-dir /wheels .
 
-FROM python:3.12.15-slim-trixie
+FROM python:3.15.3-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HONEYINTEL_CONFIG=/etc/honeyintel/config.yaml \
